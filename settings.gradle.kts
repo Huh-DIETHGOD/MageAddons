@@ -1,11 +1,11 @@
 pluginManagement {
     repositories {
-        maven("https://maven.fabricmc.net/")
-        maven("https://maven.terraformersmc.com/releases/")
+        maven("https://maven.fabricmc.net/") {
+            content { includeGroupByRegex("net\\.fabricmc(\\..*)?") }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
 }
 
-val modName: String by settings
-rootProject.name = modName
+rootProject.name = "MageAddons"

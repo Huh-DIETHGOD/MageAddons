@@ -1,30 +1,22 @@
 package mageaddons.utils
 
-import mageaddons.utils.Utils.removeFormatting
-import net.minecraft.client.MinecraftClient
-import net.minecraft.scoreboard.ScoreboardDisplaySlot
+import mageaddons.mc
+import mageaddons.utils.Utils.clean
+import net.minecraft.world.scores.DisplaySlot
+import net.minecraft.world.scores.PlayerTeam
+
+data class Sidebar(val skyBlock: Boolean = false, val lines: List<String> = emptyList())
 
 object Scoreboard {
-    private val mc: MinecraftClient get() = MinecraftClient.getInstance()
-
-    fun getLines(): List<String> {
-        val scoreboard = mc.player?.scoreboard ?: return emptyList()
-        val objective = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) ?: return emptyList()
-
-        return scoreboard.getScoreboardEntries(objective)
-            .filter { !it.hidden() }
-            .sortedByDescending { it.value() }
-            .map { it.owner().removeFormatting() }
-    }
-
-    fun getCleanedLines(): List<String> =
-        getLines().map { cleanLine(it) }
-
-    fun cleanLine(line: String): String =
-        line.replace(Regex("§[0-9a-fk-or]"), "").trim()
-
-    fun getScoreboardTitle(): String? {
-        val scoreboard = mc.player?.scoreboard ?: return null
-        return scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)?.displayName?.string?.removeFormatting()
+    fun read(): Sidebar {
+        val board = mc.level?.scoreboard ?: return Sidebar()
+        val objective = board.getDisplayObjective(DisplaySlot.SIDEBAR) ?: return Sidebar()
+        val lines = board.listPlayerScores(objective).asSequence().filterNot { it.isHidden }
+            .sortedByDescending { it.value() }.take(15).map {
+                val team = board.getPlayersTeam(it.owner())
+                PlayerTeam.formatNameForTeam(team, it.ownerName()).string.clean()
+            }.toList()
+        return Sidebar(objective.name == "SBScoreboard" ||
+            objective.displayName.string.clean().contains("SKYBLOCK", true), lines)
     }
 }

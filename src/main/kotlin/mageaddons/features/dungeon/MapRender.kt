@@ -1,206 +1,148 @@
 package mageaddons.features.dungeon
 
 import mageaddons.config.Config
-import mageaddons.core.RoomData
+import mageaddons.config.MageConfigScreen
 import mageaddons.core.map.*
-import mageaddons.features.dungeon.Dungeon.Info
+import mageaddons.features.combat.RagAxe
+import mageaddons.mc
 import mageaddons.utils.Color
 import mageaddons.utils.Location
 import mageaddons.utils.MapUtils
-import mageaddons.utils.RenderUtils
-import net.minecraft.client.MinecraftClient
-import net.minecraft.client.gui.DrawContext
+import mageaddons.utils.RenderUtils.at
+import mageaddons.utils.RenderUtils.label
+import mageaddons.utils.RenderUtils.lines
+import mageaddons.utils.impl.DungeonClass
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiPipeline
+import net.minecraft.resources.Identifier
+import kotlin.math.roundToInt
 
-/**
- * Renders the dungeon map as a HUD overlay using the 1.21.1 DrawContext API.
- */
 object MapRender {
-    private val mc: MinecraftClient get() = MinecraftClient.getInstance()
-
-    // Map dimensions
-    private const val TILE_SIZE = 6   // pixel size per grid tile
-    private const val ROOM_SIZE = 12  // pixel size per room (2 tiles)
-    private const val MAP_SIZE = TILE_SIZE * 11 // 66 pixels for 11x11 grid
-
-    fun render(context: DrawContext, mouseX: Int, mouseY: Int, delta: Float) {
-        if (!Config.mapEnabled) return
-        if (!Location.inDungeons) return
-        if (Config.mapHideInBoss && Location.inBoss) return
-
-        val x = Config.mapX
-        val y = Config.mapY
-        val scale = Config.mapScale
-
-        val matrices = context.matrices
-        matrices.push()
-        matrices.translate(x.toFloat(), y.toFloat(), 0f)
-        matrices.scale(scale, scale, 1f)
-
-        // Draw map background
-        val bgColor = Config.mapBackground
-        RenderUtils.drawRect(context, 0, 0, (MAP_SIZE * scale).toInt(), (MAP_SIZE * scale).toInt(), bgColor)
-
-        // Draw border
-        if (Config.mapBorderWidth > 0) {
-            RenderUtils.drawRectBorder(context, 0, 0, MAP_SIZE, MAP_SIZE,
-                Config.mapBorder, Config.mapBorderWidth)
-        }
-
-        // Draw tiles
-        for (z in 0..10) {
-            for (x in 0..10) {
-                val tile = Info.dungeonList[z * 11 + x]
-                if (tile is Unknown) continue
-                drawTile(context, tile, x * TILE_SIZE, z * TILE_SIZE)
-            }
-        }
-
-        // Draw player positions
-        drawPlayers(context)
-
-        // Draw room names
-        if (Config.mapRoomNames > 0) {
-            drawRoomNames(context)
-        }
-
-        // Draw run information below map
-        if (Config.mapShowRunInformation) {
-            drawRunInfo(context)
-        }
-
-        matrices.pop()
+    private const val STEP = 10
+    private const val SIZE = STEP * 12
+    private val icons = listOf("default", "legacy", "neu").map { style ->
+        mapOf(
+            RoomState.GREEN to "green_check", RoomState.CLEARED to "white_check",
+            RoomState.FAILED to "cross", RoomState.UNOPENED to "question"
+        ).mapValues { (_, name) -> Identifier.fromNamespaceAndPath("mageaddons", "$style/$name.png") }
     }
 
-    private fun drawTile(context: DrawContext, tile: Tile, px: Int, pz: Int) {
-        val color = when {
-            tile is Room -> {
-                if (tile.state == RoomState.UNDISCOVERED && Config.mapDarkenUndiscovered) {
-                    tile.color.darker(Config.mapDarkenPercent)
-                } else tile.color
-            }
-            tile is Door -> {
-                if (tile.type == DoorType.WITHER && tile.opened && Config.mapGrayUndiscovered) {
-                    Color(128, 128, 128)
-                } else tile.color
-            }
-            else -> tile.color
-        }
+    private fun center(index: Int) = STEP * (index + 1)
 
-        RenderUtils.drawRect(context, px, pz, TILE_SIZE, TILE_SIZE, color)
-
-        // Draw checkmark for cleared rooms
-        if (tile is Room && Config.mapCheckmark > 0) {
-            when (tile.state) {
-                RoomState.GREEN -> {
-                    if (Config.mapCenterCheckmark) {
-                        drawGreenCheck(context, px + TILE_SIZE / 2, pz + TILE_SIZE / 2)
-                    }
+    fun render(gui: GuiGraphicsExtractor) = with(gui) {
+        if (Config.mapEnabled && !(Config.mapHideInBoss && Location.inBoss)) {
+            at(Config.mapX.toFloat(), Config.mapY.toFloat(), Config.mapScale) {
+                val border = Config.mapBorderWidth.roundToInt()
+                if (border > 0) {
+                    val color = Config.mapBorder.rgb
+                    fill(-border, -border, SIZE + border, 0, color)
+                    fill(-border, SIZE, SIZE + border, SIZE + border, color)
+                    fill(-border, 0, 0, SIZE, color)
+                    fill(SIZE, 0, SIZE + border, SIZE, color)
                 }
-                RoomState.CLEARED -> {
-                    if (Config.mapCenterCheckmark) {
-                        drawWhiteCheck(context, px + TILE_SIZE / 2, pz + TILE_SIZE / 2)
-                    }
+                fill(0, 0, SIZE, SIZE, Config.mapBackground.rgb)
+                drawTiles()
+                drawLabels()
+                drawPlayers()
+                if (Config.mapShowRunInformation) lines(ScoreCalculation.lines(false), 0, SIZE + 5, 0.7f)
+            }
+        }
+        if (Config.scoreElementEnabled && !(Config.scoreHideInBoss && Location.inBoss)) {
+            lines(ScoreCalculation.lines(true), Config.scoreX, Config.scoreY, Config.scoreScale)
+        }
+        if (Config.blessingDisplay && mc.gui.screen() !is MageConfigScreen) BlessingDisplay.render(this)
+        if (Config.ragAxe) lines(RagAxe.active(), guiWidth() / 2 + 12, guiHeight() / 2 + 10, 0.8f)
+    }
+
+    private fun GuiGraphicsExtractor.drawTiles() {
+        for (tile in Dungeon.tiles) {
+            if (tile is Unknown) continue
+            val x = center(tile.x)
+            val z = center(tile.z)
+            if (tile is Door) {
+                val dx = if (tile.x % 2 == 1) 2 else 3
+                val dz = if (tile.z % 2 == 1) 2 else 3
+                val color = if (tile.state == RoomState.UNOPENED) Config.colorUnopenedDoor else tile.color
+                fill(x - dx, z - dz, x + dx, z + dz, color.rgb)
+            } else if (tile is Room) {
+                val state = tile.uniqueRoom?.state ?: tile.state
+                val color = when {
+                    state != RoomState.UNDISCOVERED -> tile.color
+                    Config.mapGrayUndiscovered -> Config.colorUnopened
+                    Config.mapDarkenUndiscovered -> tile.color.darker(Config.mapDarkenPercent)
+                    else -> tile.color
                 }
-                RoomState.FAILED -> {
-                    if (Config.mapCenterCheckmark) {
-                        drawRedX(context, px + TILE_SIZE / 2, pz + TILE_SIZE / 2)
-                    }
-                }
-                else -> {}
+                fill(x - 8, z - 8, x + 8, z + 8, color.rgb)
+                val group = tile.uniqueRoom?.tiles ?: continue
+                if (tile.x + 2 to tile.z in group) fill(x + 8, z - 8, x + 12, z + 8, color.rgb)
+                if (tile.x to tile.z + 2 in group) fill(x - 8, z + 8, x + 8, z + 12, color.rgb)
             }
         }
     }
 
-    private fun drawGreenCheck(context: DrawContext, x: Int, y: Int) {
-        RenderUtils.drawText(context, "✓", x - 3, y - 4, Color(85, 255, 85), 0.6f)
-    }
-
-    private fun drawWhiteCheck(context: DrawContext, x: Int, y: Int) {
-        RenderUtils.drawText(context, "✓", x - 3, y - 4, Color.WHITE, 0.6f)
-    }
-
-    private fun drawRedX(context: DrawContext, x: Int, y: Int) {
-        RenderUtils.drawText(context, "✗", x - 3, y - 4, Color(255, 0, 0), 0.6f)
-    }
-
-    private fun drawPlayers(context: DrawContext) {
-        val player = mc.player ?: return
-        // Draw self
-        val (selfGx, selfGz) = MapUtils.worldToGrid(player.blockX, player.blockZ)
-        val selfPx = selfGx * TILE_SIZE + TILE_SIZE / 2
-        val selfPz = selfGz * TILE_SIZE + TILE_SIZE / 2
-
-        if (selfGx in 0..10 && selfGz in 0..10) {
-            RenderUtils.drawRect(context, selfPx - 2, selfPz - 2, 4, 4, Color.WHITE)
-        }
-
-        // Draw teammates
-        Dungeon.dungeonTeammates.forEach { (name, dp) ->
-            val (gx, gz) = MapUtils.worldToGrid(dp.posX.toInt(), dp.posZ.toInt())
-            val px = gx * TILE_SIZE + TILE_SIZE / 2
-            val pz = gz * TILE_SIZE + TILE_SIZE / 2
-
-            if (gx in 0..10 && gz in 0..10) {
-                RenderUtils.drawRect(context, px - 2, pz - 2, 4, 4,
-                    when (dp.dungeonClass) {
-                        mageaddons.utils.impl.DungeonClass.HEALER -> Color(255, 255, 85)
-                        mageaddons.utils.impl.DungeonClass.MAGE -> Color(85, 255, 255)
-                        mageaddons.utils.impl.DungeonClass.BERSERK -> Color(255, 85, 85)
-                        mageaddons.utils.impl.DungeonClass.ARCHER -> Color(85, 255, 85)
-                        mageaddons.utils.impl.DungeonClass.TANK -> Color(170, 170, 170)
-                        else -> Color(255, 255, 255)
-                    })
-
-                // Draw player name if enabled
-                if (Config.playerHeads > 0) {
-                    RenderUtils.drawCenteredText(context, name,
-                        px, pz + 6, Color.WHITE, Config.playerNameScale)
-                }
-            }
-        }
-    }
-
-    private fun drawRoomNames(context: DrawContext) {
-        Info.uniqueRooms.forEach { room ->
-            val showName = when (Config.mapRoomNames) {
-                2 -> true // All rooms
-                1 -> room.type == RoomType.PUZZLE || room.type == RoomType.TRAP
-                else -> false
-            }
-
-            if (!showName) return@forEach
-
-            // Calculate center position of the unique room
-            val centerX = room.tiles.map { it.first }.average().toInt() * TILE_SIZE + TILE_SIZE / 2
-            val centerZ = room.tiles.map { it.second }.average().toInt() * TILE_SIZE + TILE_SIZE / 2
-
-            val textColor = when {
-                room.getState() == RoomState.GREEN -> Config.colorTextGreen
-                room.getState() == RoomState.CLEARED -> Config.colorTextCleared
-                room.getState() == RoomState.FAILED -> Config.colorTextFailed
+    private fun GuiGraphicsExtractor.drawLabels() {
+        for (room in Dungeon.rooms) {
+            val x = room.tiles.map { center(it.first) }.average().roundToInt()
+            val z = room.tiles.map { center(it.second) }.average().roundToInt()
+            val color = when (room.state) {
+                RoomState.GREEN -> Config.colorTextGreen
+                RoomState.CLEARED -> Config.colorTextCleared
+                RoomState.FAILED -> Config.colorTextFailed
                 else -> Config.colorTextUncleared
             }
-
-            // Show secrets if enabled
-            if (Config.mapRoomSecrets > 0 && room.type != RoomType.BLOOD && room.type != RoomType.ENTRANCE) {
-                val secretCount = room.getSecretCount()
-                if (secretCount > 0) {
-                    RenderUtils.drawCenteredText(context,
-                        "[${secretCount}]", centerX, centerZ - 4, Color.WHITE, Config.textScale)
-                }
+            val name = if (room.room.data.identified) room.name else when (room.type) {
+                RoomType.NORMAL -> ""
+                RoomType.ENTRANCE -> "Start"
+                RoomType.CHAMPION -> "Mini"
+                else -> room.type.name.lowercase().replaceFirstChar { it.uppercase() }
             }
-
-            RenderUtils.drawCenteredText(context,
-                room.name, centerX, centerZ + 2, textColor, Config.textScale)
+            val show = name.isNotEmpty() && (Config.mapRoomNames == 2 ||
+                (Config.mapRoomNames == 1 && (room.type == RoomType.PUZZLE || room.type == RoomType.TRAP)))
+            val icon = icons.getOrNull(Config.mapCheckmark - 1)?.get(room.state)
+            if (show) {
+                val fit = minOf(Config.textScale, 18f / mc.font.width(name).coerceAtLeast(1))
+                label(name, x, if (icon == null) z - 2 else z + 1, fit, color)
+            }
+            if (icon != null) {
+                // All three supplied texture sets cover the entire UV rectangle.
+                val size = if (show) 7 else 9
+                blit(GuiPipeline.TEXTURED, icon, x - size / 2, z - if (show) 7 else 4,
+                    0f, 0f, size, size, size, size)
+            }
+            if (Config.mapRoomSecrets > 0 && room.room.data.secrets > 0)
+                label(room.room.data.secrets.toString(), x + 5, z - 6, 0.55f)
         }
     }
 
-    private fun drawRunInfo(context: DrawContext) {
-        val startY = MAP_SIZE + 4
-
-        if (Config.runInformationScore) {
-            RenderUtils.drawText(context, "Score: ${ScoreCalculation.getScoreDisplay()}",
-                0, startY, Color.WHITE, 0.65f)
+    private fun GuiGraphicsExtractor.drawPlayers() {
+        val player = mc.player ?: return
+        val names = Config.playerHeads == 2 ||
+            (Config.playerHeads == 1 && player.mainHandItem.hoverName.string.contains("leap", true))
+        fun marker(wx: Double, wz: Double, color: Color, name: String? = null) {
+            val x = ((MapUtils.grid(wx) + 1) * STEP).roundToInt()
+            val z = ((MapUtils.grid(wz) + 1) * STEP).roundToInt()
+            if (x !in 0..SIZE || z !in 0..SIZE) return
+            at(x.toFloat(), z.toFloat(), Config.playerHeadScale) {
+                if (name == null && Config.mapVanillaMarker) {
+                    pose().rotate(Math.toRadians(player.yRot.toDouble()).toFloat())
+                    fill(-3, -2, 3, 0, color.rgb)
+                    fill(-2, 0, 2, 2, color.rgb)
+                    fill(-1, 2, 1, 4, color.rgb)
+                } else fill(-2, -2, 2, 2, color.rgb)
+            }
+            if (names && name != null) label(name, x, z + 3, Config.playerNameScale)
         }
+        for (mate in Dungeon.teammates) {
+            val color = when (mate.dungeonClass) {
+                DungeonClass.HEALER -> Color.YELLOW
+                DungeonClass.MAGE -> Color(85, 255, 255)
+                DungeonClass.BERSERK -> Color(255, 85, 85)
+                DungeonClass.ARCHER -> Color.GREEN
+                DungeonClass.TANK -> Color(170, 170, 170)
+                else -> Color.WHITE
+            }
+            marker(mate.posX, mate.posZ, color, mate.name)
+        }
+        marker(player.x, player.z, Color.WHITE)
     }
 }

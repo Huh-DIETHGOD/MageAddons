@@ -1,6 +1,6 @@
 package mageaddons.utils
 
-// Custom Color class to replace java.awt.Color (not available on all platforms with LWJGL 3)
+@JvmRecord
 data class Color(val red: Int, val green: Int, val blue: Int, val alpha: Int = 255) {
     constructor(red: Int, green: Int, blue: Int) : this(red, green, blue, 255)
 

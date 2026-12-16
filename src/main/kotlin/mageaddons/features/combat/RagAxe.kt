@@ -1,61 +1,23 @@
 package mageaddons.features.combat
 
 import mageaddons.config.Config
-import mageaddons.core.ModuleFactory
-import mageaddons.utils.Location
 import mageaddons.utils.Utils.sendClientMessage
 
-object RagAxe : ModuleFactory("RagAxe Tracker") {
-    private var lastUseTime = 0L
-    private var activeUsers = mutableMapOf<String, Long>()
-    private var userStrength = mutableMapOf<String, Int>()
+object RagAxe {
+    private val pattern = Regex("""(?i)(\w+) used (?:a )?Ragnarok Axe! (?:Gained )?(\d+) (?:❁ )?strength""")
+    private val cooldowns = mutableMapOf<String, Long>()
 
-    private const val COOLDOWN_MS = 10_000L // 10 second cooldown
-    private val ragAxeRegex = Regex("§r§..+ §r§eused §r§6Ragnarok Axe§r§e! (?:Gained )?§r§c(\\d+) §r§7strength")
-
-    override fun onEnable() {
-        activeUsers.clear()
-        userStrength.clear()
+    fun onChatMessage(text: String) {
+        val (player, strength) = pattern.find(text)?.destructured ?: return
+        cooldowns[player] = System.currentTimeMillis() + 10_000
+        if (Config.ragAxeAnnouncer) sendClientMessage("§6$player §f+§c$strength ❁ Strength")
     }
 
-    override fun onTick() {
-        if (!Location.inDungeons) return
+    fun active(): List<String> {
+        val now = System.currentTimeMillis()
+        cooldowns.values.removeIf { it <= now }
+        return cooldowns.map { (name, end) -> "§6$name §f${(end - now + 999) / 1000}s" }
     }
 
-    fun onChatMessage(message: String) {
-        if (!Config.ragAxe) return
-
-        ragAxeRegex.find(message)?.let { match ->
-            val strength = match.groupValues[1].toIntOrNull() ?: return
-            val playerName = match.value
-                .substringBefore(" used ")
-                .replace(Regex("§[0-9a-fk-or]"), "")
-                .trim()
-
-            activeUsers[playerName] = System.currentTimeMillis()
-            userStrength[playerName] = strength
-
-            if (Config.ragAxeAnnouncer && strength > 0) {
-                sendClientMessage("§6[BA] §f${playerName} gained §c${strength} ❁ Strength")
-            }
-
-            // Schedule cooldown end notification
-            lastUseTime = System.currentTimeMillis()
-        }
-    }
-
-    fun isOnCooldown(playerName: String): Boolean {
-        val lastUse = activeUsers[playerName] ?: return false
-        return System.currentTimeMillis() - lastUse < COOLDOWN_MS
-    }
-
-    fun getRemainingCooldown(playerName: String): Long {
-        val lastUse = activeUsers[playerName] ?: return 0
-        val remaining = COOLDOWN_MS - (System.currentTimeMillis() - lastUse)
-        return remaining.coerceAtLeast(0)
-    }
-
-    fun getPlayerStrength(playerName: String): Int {
-        return userStrength[playerName] ?: 0
-    }
+    fun reset() = cooldowns.clear()
 }

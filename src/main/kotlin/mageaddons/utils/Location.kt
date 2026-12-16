@@ -1,137 +1,49 @@
 package mageaddons.utils
 
-import mageaddons.config.Config
-import mageaddons.events.ChatEvent
-import mageaddons.features.dungeon.Dungeon
 import mageaddons.utils.impl.Floor
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
-import net.minecraft.client.MinecraftClient
-import net.minecraft.scoreboard.ScoreboardDisplaySlot
 
 object Location {
-    private val mc: MinecraftClient get() = MinecraftClient.getInstance()
+    private val catacombs = Regex(
+        """(?i)^(?:(?:Dungeon|Area)\s*:\s*)?[^\p{L}\d]*(?:the\s+)?catacombs\s*\(\s*(E|[FM][1-7])\s*\)\s*$"""
+    )
+    private val outside = Regex(
+        """(?i)\b(?:queue(?:d)?|queuing|dungeon hub)\b|^Area\s*:\s*(?!(?:The )?Catacombs\b|Dungeon\b)\S"""
+    )
+    private val boss = Regex("""^\[BOSS] (?:Bonzo|Scarf|The Professor|Thorn|Livid|Sadan|Maxor|Storm|Goldor|Necron|Wither King|The Wither King):""")
 
-    private var onHypixel = false
-
-    enum class Island(
-        val displayName: String,
-    ) {
-        Unknown("Unknown"),
-        PrivateIsland("Private Island"),
-        Hub("Hub"),
-        Dungeon("Dungeon"),
-        SpiderDen("Spider's Den"),
-        CrimsonIsle("Crimson Isle"),
-        End("The End"),
-        GoldMine("Gold Mine"),
-        DeepCaverns("Deep Caverns"),
-        DwarvenMines("Dwarven Mines"),
-        CrystalHollows("Crystal Hollows"),
-        Park("The Park"),
-        FarmingIsland("The Farming Islands"),
-        DungeonHub("Dungeon Hub"),
-        Barn("Barn"),
-        Desert("Desert Settlement"),
-        Garden("Garden"),
-        Rift("The Rift"),
-    }
-
-    var island = Island.Unknown
-    val inDungeons: Boolean get() = island == Island.Dungeon
-    var dungeonFloor = -1
-    var masterMode = false
-    var inBoss = false
     var currentDungeon: Floor? = null
         private set
-    var currentArea: Island = Island.Unknown
-    var isInSkyblock: Boolean = false
+    val inDungeons get() = currentDungeon != null
+    val dungeonFloor get() = currentDungeon?.displayName?.last()?.digitToIntOrNull() ?: if (inDungeons) 0 else -1
+    val masterMode get() = currentDungeon?.displayName?.startsWith("M") == true
+    var inBoss = false
+        private set
 
-    private val islandRegex = Regex("^§r§b§l(?:Area|Dungeon): §r§7(.+)§r\$")
-
-    private val entryMessages =
-        listOf(
-            "[BOSS] Bonzo: Gratz for making it this far, but I'm basically unbeatable.",
-            "[BOSS] Scarf: This is where the journey ends for you, Adventurers.",
-            "[BOSS] The Professor: I was burdened with terrible news recently...",
-            "[BOSS] Thorn: Welcome Adventurers! I am Thorn, the Spirit! And host of the Vegan Trials!",
-            "[BOSS] Livid: Welcome, you've arrived right on time. I am Livid, the Master of Shadows.",
-            "[BOSS] Sadan: So you made it all the way here... Now you wish to defy me? Sadan?!",
-        )
-
-    private var tickCount = 0
-
-    fun onTick() {
-        if (mc.world == null) return
-        tickCount++
-        if (tickCount % 20 != 0) return
-        if (Config.forceSkyblock) {
-            isInSkyblock = true
-            island = Island.Dungeon
-            dungeonFloor = 7
-            return
+    fun detect(server: String?, sidebar: Sidebar, tab: List<String>): Floor? {
+        val host = server?.substringBefore(':')?.trimEnd('.')?.lowercase() ?: return null
+        if (host != "hypixel.net" && !host.endsWith(".hypixel.net")) return null
+        if (!sidebar.skyBlock && tab.none { it.startsWith("Dungeon:", true) }) return null
+        // The queue heading and its selected floor can be separate rows. Never infer
+        // the active floor from party finder, a previous run or conflicting widgets.
+        var floor: Floor? = null
+        for (line in sidebar.lines + tab) {
+            if (outside.containsMatchIn(line)) return null
+            val code = catacombs.matchEntire(line)?.groupValues?.get(1) ?: continue
+            val candidate = Floor.entries.firstOrNull { it.displayName.equals(code, true) } ?: continue
+            if (floor != null && floor != candidate) return null
+            floor = candidate
         }
-
-        isInSkyblock = onHypixel && mc.world
-            ?.scoreboard
-            ?.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
-            ?.name == "SBScoreboard"
-
-        if (island == Island.Unknown) {
-            TabList
-                .getTabList()
-                .firstNotNullOfOrNull { islandRegex.find(it.second) }
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.let { areaName ->
-                    Island.entries.find { it.displayName == areaName }?.let { island = it }
-                }
-        }
-
-        if (island == Island.Dungeon && dungeonFloor == -1) {
-            Scoreboard
-                .getLines()
-                .find {
-                    Scoreboard.cleanLine(it).run {
-                        contains("The Catacombs (") && !contains("Queue")
-                    }
-                }?.let {
-                    val line = it.substringBefore(")")
-                    dungeonFloor = line.lastOrNull()?.digitToIntOrNull() ?: 0
-                    masterMode = line[line.length - 2] == 'M'
-                }
-        }
+        return floor
     }
 
-    fun onChat(event: ChatEvent) {
-        if (event.type.toInt() == 2 || !inDungeons) return
-        if (event.text.startsWith("[BOSS] Maxor: ")) inBoss = true
-        if (entryMessages.any { it == event.text }) inBoss = true
-    }
-
-    fun onConnect() {
-        onHypixel =
-            mc
-                .runCatching {
-                    mc.player
-                        ?.networkHandler
-                        ?.connection
-                        ?.address
-                        ?.toString()
-                        ?.contains("hypixel") == true
-                }.getOrDefault(false)
-    }
-
-    fun onWorldUnload() {
-        island = Island.Unknown
-        dungeonFloor = -1
+    fun enter(floor: Floor?) {
+        currentDungeon = floor
         inBoss = false
-        currentDungeon = null
     }
 
-    fun onDisconnect() {
-        onHypixel = false
-        isInSkyblock = false
-        onWorldUnload()
+    fun onChat(message: String) {
+        if (inDungeons && boss.containsMatchIn(message)) inBoss = true
     }
+
+    fun reset() = enter(null)
 }

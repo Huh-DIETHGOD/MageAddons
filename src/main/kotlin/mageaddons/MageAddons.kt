@@ -1,180 +1,106 @@
-@file:Suppress("ktlint:standard:no-wildcard-imports")
-
 package mageaddons
 
+import com.mojang.blaze3d.platform.InputConstants
 import mageaddons.config.Config
-import mageaddons.core.ModuleManager
-import mageaddons.events.EventDispatcher
-import mageaddons.features.dungeon.*
+import mageaddons.config.createConfigScreen
+import mageaddons.config.Settings
+import mageaddons.config.Section
 import mageaddons.features.QOL.Autofisher
-import mageaddons.ui.GuiRenderer
-import mageaddons.utils.*
+import mageaddons.features.dungeon.Dungeon
+import mageaddons.features.dungeon.DungeonBlockVisuals
+import mageaddons.features.dungeon.DungeonScan
+import mageaddons.features.dungeon.MapRender
 import mageaddons.utils.Location
+import mageaddons.utils.RoomDataLoader
+import mageaddons.utils.Utils.sendClientMessage
 import net.fabricmc.api.ClientModInitializer
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
-import net.minecraft.client.MinecraftClient
-import net.minecraft.client.gui.DrawContext
-import net.minecraft.client.render.RenderTickCounter
-import org.apache.logging.log4j.LogManager
-import org.apache.logging.log4j.Logger
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
+import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.resources.Identifier
+import org.slf4j.LoggerFactory
 
-object MageAddons : ClientModInitializer {
-    val mc: MinecraftClient get() = MinecraftClient.getInstance()
-    val logger: Logger = LogManager.getLogger("Mage Addons")
+val mc: Minecraft get() = Minecraft.getInstance()
+val logger = LoggerFactory.getLogger("MageAddons")
 
-    const val MOD_ID = "mageaddons"
-    const val MOD_NAME = "Mage Addons"
-    const val MOD_VERSION = "0.0.3"
-    const val CHAT_PREFIX = "§b§l<§fMage Addons§b§l>§r "
-
-    private var worldLoaded = false
+class MageAddons : ClientModInitializer {
+    private var openSettings: Section? = null
+    private var ticks = 0
 
     override fun onInitializeClient() {
-        logger.info("$MOD_NAME v$MOD_VERSION initializing for Fabric 1.21.1")
-
-        // Initialize module system
-        ModuleManager.init()
-
-        // Register tick events
-        ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick)
-
-        // Register world connection events
-        ClientPlayConnectionEvents.JOIN.register { _, _, _ ->
-            worldLoaded = true
-            Location.onConnect()
+        Settings.load()
+        DungeonBlockVisuals.load()
+        RoomDataLoader.load()
+        val category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("mageaddons", "main"))
+        fun key(id: String) = KeyMappingHelper.registerKeyMapping(
+            KeyMapping("key.mageaddons.$id", InputConstants.UNKNOWN.value, category)
+        )
+        val configKey = key("config")
+        val fishingKey = key("autofisher")
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ -> reset() }
+        ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> reset() }
+        ClientReceiveMessageEvents.GAME.register { text, overlay ->
+            if (!overlay) Dungeon.onMessage(text.string)
         }
-        ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
-            worldLoaded = false
-            Location.onDisconnect()
-            Dungeon.reset()
-            WitherDragonManager.reset()
+        ClientReceiveMessageEvents.CHAT.register { text, _, _, _, _ ->
+            Dungeon.onPartyMessage(text.string)
         }
-
-        // Register HUD rendering
-        HudRenderCallback.EVENT.register { context, tickCounter ->
-            renderHud(context)
+        ClientTickEvents.END_CLIENT_TICK.register { client ->
+            if (client.level == null || client.player == null) return@register
+            while (configKey.consumeClick()) openSettings = Section.GENERAL
+            while (fishingKey.consumeClick()) Autofisher.toggle()
+            // Chat closes its own screen after running a command. Open ours on the next tick.
+            openSettings?.let { section ->
+                openSettings = null
+                client.gui.setScreen(Config.createConfigScreen(null, section))
+            }
+            Autofisher.onTick()
+            if (ticks++ % 5 == 0) Dungeon.update()
+            if (Location.inDungeons) Dungeon.onTick()
         }
-
-        // Register world rendering (for 3D ESP features)
-        WorldRenderEvents.AFTER_ENTITIES.register { context ->
-            renderWorld(context)
+        HudElementRegistry.attachElementBefore(
+            VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("mageaddons", "dungeon")
+        ) { gui ->
+            if (mc.level != null && Location.inDungeons && !mc.gui.hud.isHidden) MapRender.render(gui)
         }
-
-        // Register commands
-        registerCommands()
-    }
-
-    private fun onClientTick(client: MinecraftClient) {
-        if (client.world == null) return
-
-        // Update location detection
-        Location.onTick()
-
-        // Update module ticks
-        ModuleManager.onTick()
-
-        // Core dungeon update
-        if (Location.inDungeons) {
-            Dungeon.onTick()
-            BlessingDisplay.onTick()
-            if (Config.dragonHelper) {
-                WitherDragonManager.onTick()
+        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+            for (name in listOf("ma", "mageaddons")) {
+                val root = literal(name).executes { openSettings = Section.GENERAL; 1 }
+                fun subcommand(id: String, run: () -> Unit) {
+                    root.then(literal(id).executes { run(); 1 })
+                }
+                subcommand("config") { openSettings = Section.GENERAL }
+                subcommand("blessings") { openSettings = Section.BLESSING }
+                subcommand("help") { sendClientMessage("/ma config, /ma blessings, /ma scan, /ma status, /ma af") }
+                subcommand("status") { sendClientMessage(Dungeon.status()) }
+                subcommand("scan") {
+                    if (Location.inDungeons) DungeonScan.scan(manual = true)
+                    else sendClientMessage("§eEnter The Catacombs before scanning.")
+                }
+                subcommand("af") { Autofisher.toggle() }
+                subcommand("autofisher") { Autofisher.toggle() }
+                dispatcher.register(root)
             }
         }
+        val version = FabricLoader.getInstance().getModContainer("mageaddons").get().metadata.version.friendlyString
+        logger.info("MageAddons {} initialized with {} room fingerprints", version, RoomDataLoader.size)
     }
 
-    private fun renderHud(context: DrawContext) {
-        if (mc.world == null) return
-
-        // Render dungeon map
-        if (Location.inDungeons) {
-            MapRender.render(context, 0, 0, 0f)
-        }
-
-        // Render blessing display
-        if (Config.blessingDisplay || Config.forceBlessingDisplay) {
-            BlessingDisplay.render(context)
-        }
-
-        // Render custom HUD elements
-        GuiRenderer.render(context)
-    }
-
-    private fun renderWorld(context: net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext) {
-        if (mc.world == null) return
-        if (!Location.inDungeons) return
-
-        // Render wither door ESP
-        if (Config.witherDoorESP > 0) {
-            WitherDoorESP.renderWorld()
-        }
-
-        // Render dragon boxes
-        if (Config.dragonHelper && Config.dragonBox) {
-            WitherDragonManager.renderWorld()
-        }
-    }
-
-    private fun registerCommands() {
-        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
-            val root =
-                ClientCommandManager
-                    .literal("ma")
-                    .then(
-                        ClientCommandManager
-                            .literal("scan")
-                            .executes {
-                                if (Location.inDungeons && !DungeonScan.isScanning) {
-                                    DungeonScan.hasScanned = false
-                                    DungeonScan.scan()
-                                    Utils.sendClientMessage("${CHAT_PREFIX}§aManual scan triggered!")
-                                } else {
-                                    Utils.sendClientMessage("${CHAT_PREFIX}§cCannot scan right now!")
-                                }
-                                1
-                            },
-                    ).then(
-                        ClientCommandManager
-                            .literal("help")
-                            .executes {
-                                Utils.sendClientMessage("$CHAT_PREFIX Commands: /ma scan, /ma help, /ma af, /ma config")
-                                1
-                            },
-                    ).then(
-                        ClientCommandManager
-                            .literal("config")
-                            .executes {
-                                val screen = Config.createConfigScreen(mc.currentScreen)
-                                mc.setScreen(screen)
-                                1
-                            },
-                    ).then(
-                        ClientCommandManager
-                            .literal("af")
-                            .executes {
-                                Autofisher.toggle()
-                                1
-                            },
-                    ).then(
-                        ClientCommandManager
-                            .literal("autofisher")
-                            .executes {
-                                Autofisher.toggle()
-                                1
-                            },
-                    )
-            dispatcher.register(root)
-
-            val mageAddonsRoot =
-                ClientCommandManager
-                    .literal("mageaddons")
-                    .redirect(root.build())
-            dispatcher.register(mageAddonsRoot)
-        }
+    private fun reset() {
+        ticks = 0
+        openSettings = null
+        DungeonBlockVisuals.reset()
+        Location.reset()
+        Dungeon.reset()
+        Autofisher.disconnect()
     }
 }

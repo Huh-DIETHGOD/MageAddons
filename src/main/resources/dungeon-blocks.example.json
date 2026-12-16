@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "from": "minecraft:cracked_stone_bricks",
+      "to": "minecraft:gold_block"
+    },
+    {
+      "enabled": false,
+      "floors": ["F7", "M7"],
+      "pos": [-12, 70, -34],
+      "to": "minecraft:emerald_block"
+    },
+    {
+      "enabled": false,
+      "from": "minecraft:oak_log[axis=y]",
+      "to": "minecraft:birch_log[axis=y]",
+      "min": [-64, 60, -64],
+      "max": [-32, 90, -32]
+    }
+  ]
+}

@@ -1,118 +1,86 @@
 package mageaddons.features.dungeon
 
-import mageaddons.MageAddons.mc
 import mageaddons.core.DungeonPlayer
+import mageaddons.core.RoomData
 import mageaddons.core.map.*
-import mageaddons.utils.Location.dungeonFloor
+import mageaddons.mc
+import mageaddons.utils.Location
+import mageaddons.utils.MapLayout
+import mageaddons.utils.MapUtils
 import mageaddons.utils.impl.DungeonClass
-import net.minecraft.util.Identifier
 
 object MapUpdate {
-    var roomAdded = false
+    private var layout: MapLayout? = null
+    private var previous: ByteArray? = null
+
+    fun reset() {
+        layout = null
+        previous = null
+    }
 
     fun updateRooms() {
-        // Updates room states based on map data changes
-        // In the full implementation, this reads map color data to detect:
-        // - Green rooms (fully cleared with secrets)
-        // - Cleared rooms (mobs killed but secrets remaining)
-        // - Failed rooms (puzzle failed)
-        // - Opened doors
-        // - Undiscovered rooms
+        val colors = MapUtils.colors() ?: return
+        if (colors.contentEquals(previous)) return
+        previous = colors.copyOf() // MapItemSavedData mutates its existing array in place.
+        val map = layout ?: MapLayout.detect(colors, Location.dungeonFloor)?.also { layout = it } ?: return
+        applyMap(colors, map)
+    }
 
-        for (i in 0 until 121) {
-            val tile = Dungeon.Info.dungeonList[i]
-            if (tile is Room && tile.state == RoomState.UNDISCOVERED) {
-                // Check if room has been entered via map data
-                tile.state = RoomState.DISCOVERED
-                tile.uniqueRoom?.setState(RoomState.DISCOVERED)
-            }
-            if (tile is Door) {
-                if (tile.type == DoorType.WITHER && !tile.opened) {
-                    // Check door open state via map data
-                    // For now, just check if adjacent rooms are discovered
-                    val x = tile.x
-                    val z = tile.z
-                    val neighbors = listOf(
-                        Dungeon.Info.dungeonList.getOrNull((z - 1) * 11 + x),
-                        Dungeon.Info.dungeonList.getOrNull((z + 1) * 11 + x)
-                    )
-                    if (neighbors.any { it is Room && it.state != RoomState.UNDISCOVERED }) {
-                        tile.opened = true
+    fun applyMap(colors: ByteArray, map: MapLayout) {
+        for (index in Dungeon.tiles.indices) {
+            val x = index % 11
+            val z = index / 11
+            if (x % 2 == 1 && z % 2 == 1) continue
+            val center = map.sample(colors, x, z)
+            if (center == 0) continue
+            val edge = map.sample(colors, x, z, edge = true)
+            val old = Dungeon.tiles[index]
+            if (x % 2 != 0 || z % 2 != 0) {
+                if (edge != 0) continue
+                val type = DoorType.fromMapColor(center) ?: continue
+                if (old is Door && old.type == DoorType.WITHER) {
+                    old.opened = center != 119 && center != 85
+                } else {
+                    Dungeon.tiles[index] = Door(x, z, type).also {
+                        it.state = if (center == 85) RoomState.UNOPENED else RoomState.DISCOVERED
                     }
                 }
+                continue
             }
+            val type = RoomType.fromMapColor(edge) ?: (old as? Room)?.data?.type ?: continue
+            val room = if (old is Room && old.data.identified) old else Room(x, z, RoomData("Unknown", type))
+            room.state = when {
+                center == 18 && type == RoomType.PUZZLE -> RoomState.FAILED
+                center == 30 && type != RoomType.ENTRANCE -> RoomState.GREEN
+                center == 34 -> RoomState.CLEARED
+                center == 85 || center == 119 -> RoomState.UNOPENED
+                else -> RoomState.DISCOVERED
+            }
+            Dungeon.tiles[index] = room
         }
-
-        MapRenderList.renderUpdated = true
+        groupRooms()
     }
 
-    fun updatePlayers(tabList: List<Pair<String, String>>) {
-        val world = mc.world ?: return
-
-        // Clear stale player data
-        val currentPlayers = world.players.map { it.name.string }
-        Dungeon.dungeonTeammates.keys.filter { it !in currentPlayers }.forEach {
-            Dungeon.dungeonTeammates.remove(it)
+    fun groupRooms() {
+        val groups = linkedMapOf<String, UniqueRoom>()
+        for (tile in Dungeon.tiles.filterIsInstance<Room>()) {
+            val key = if (tile.data.identified) tile.data.name else "@${tile.x},${tile.z}"
+            groups.getOrPut(key) { UniqueRoom(tile) }.addTile(tile)
         }
-
-        // Update player positions from world
-        world.players.forEach { player ->
-            val name = player.name.string
-            if (name == mc.player?.name?.string) return@forEach // Skip self
-
-            val dungeonPlayer = Dungeon.dungeonTeammates.getOrPut(name) {
-                DungeonPlayer(name)
-            }
-
-            dungeonPlayer.posX = player.x
-            dungeonPlayer.posZ = player.z
-            dungeonPlayer.yaw = player.headYaw
-
-            // Extract class info from tab list
-            tabList.find { it.first == name }?.let { (_, displayName) ->
-                dungeonPlayer.dungeonClass = DungeonClass.fromName(
-                    displayName.replace(Regex("§[0-9a-fk-or]"), "")
-                )
-                // Extract class level
-                Regex("\\[?(\\d+)\\]?").find(displayName.replace(Regex("§[0-9a-fk-or]"), ""))
-                    ?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
-                        dungeonPlayer.classLevel = it
-                    }
-            }
-        }
+        Dungeon.rooms = groups.values.toList()
+        Dungeon.rooms.forEach { it.hasMimic = it.name == MimicDetector.roomName }
     }
 
-    fun getPlayers() {
-        mc.world?.players?.forEach { player ->
-            val name = player.name.string
-            if (name == mc.player?.name?.string) return@forEach
-            Dungeon.dungeonTeammates.getOrPut(name) { DungeonPlayer(name) }
-        }
-    }
-
-    fun preloadHeads() {
-        Dungeon.dungeonTeammates.keys.forEach { name ->
-            // In 1.21.1, we use the player's UUID to load their skin
-            mc.player?.networkHandler?.playerList?.find {
-                it.profile.name == name
-            }?.let { entry ->
-                val uuid = entry.profile.id
-                val skinId = Identifier.of("mageaddons", "heads/${uuid.toString().replace("-", "")}")
-                Dungeon.dungeonTeammates[name]?.skinTexture = skinId
-            }
-        }
-    }
-
-    fun updateUniques() {
-        // After scanning, resolve unique room groupings
-        Dungeon.Info.uniqueRooms.forEach { uniqueRoom ->
-            // Ensure all rooms in a unique room group share the same state
-            val bestState = uniqueRoom.tiles.map { (x, z) ->
-                val tile = Dungeon.Info.dungeonList[z * 11 + x]
-                if (tile is Room) tile.state else RoomState.UNDISCOVERED
-            }.maxByOrNull { it.ordinal } ?: RoomState.UNDISCOVERED
-
-            uniqueRoom.setState(bestState)
+    fun updatePlayers(tab: List<String>) {
+        val level = mc.level ?: return
+        Dungeon.teammates = level.players().mapNotNull { player ->
+            if (player == mc.player) return@mapNotNull null
+            val name = player.scoreboardName
+            val entry = tab.firstOrNull { it.contains(name, true) } ?: return@mapNotNull null
+            val role = DungeonClass.entries.firstOrNull {
+                it != DungeonClass.EMPTY && entry.contains(it.displayName, true)
+            } ?: DungeonClass.EMPTY
+            DungeonPlayer(name, role, player.x, player.z)
         }
     }
 }

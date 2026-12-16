@@ -5,8 +5,6 @@ import mageaddons.core.RoomData
 import mageaddons.utils.Color
 
 class Room(override val x: Int, override val z: Int, var data: RoomData) : Tile {
-    var core = 0
-    var isSeparator = false
     var uniqueRoom: UniqueRoom? = null
     override var state: RoomState = RoomState.UNDISCOVERED
     override val color: Color

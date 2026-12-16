@@ -1,37 +1,54 @@
 package mageaddons.features.dungeon
 
-import mageaddons.features.dungeon.Dungeon.Info
-
 object RunInformation {
-    private var completedPuzzles = 0
-    private var totalPuzzles = 0
+    private val clearedLine = Regex("""(?i)Cleared:\s*(\d+)%\s*(?:\((\d+)\))?""")
+    private val scoreLine = Regex("""(?i)^(?:Dungeon |Total )?Score:\s*(\d+)""")
+    private val secretLine = Regex("""(?i)Secrets Found:\s*(\d+(?:\.\d+)?)(%)?(?:\s*/\s*(\d+))?""")
+    private val cryptLine = Regex("""(?i)Crypts:\s*(\d+)""")
+    private val deathLine = Regex("""(?i)Deaths:\s*\(?(\d+)""")
+    private val puzzleLine = Regex("""(?i)Puzzles:\s*\(?(\d+)""")
+    private val done = Regex("""\[\s*[✔✓]\s*]""")
+    var score: Int? = null
+    var cleared: Int? = null
+    var secrets: Int? = null
+    var totalSecrets: Int? = null
+    var secretPercent: Double? = null
+    var crypts = 0
     var deaths = 0
-    var mimicKilled = false
+    var missingPuzzles = 0
 
-    fun updatePuzzleCount(tabList: List<Pair<String, String>>) {
-        // Parse puzzle completion status from tab list
-        tabList.forEach { (_, display) ->
-            val clean = display.replace(Regex("§[0-9a-fk-or]"), "")
-            if (clean.contains("Failed") || clean.contains("✗")) {
-                // Puzzle failed
-                totalPuzzles++
-            } else if (clean.contains("Completed") || clean.contains("✓")) {
-                completedPuzzles++
-                totalPuzzles++
+    fun update(lines: List<String>) {
+        var count = 0
+        var completed = 0
+        for (line in lines) {
+            clearedLine.find(line)?.let {
+                cleared = it.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
+                it.groupValues[2].toIntOrNull()?.let { value -> score = value }
             }
+            scoreLine.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { score = it }
+            secretLine.find(line)?.let {
+                if (it.groupValues[2] == "%") secretPercent = it.groupValues[1].toDoubleOrNull()
+                else {
+                    secrets = it.groupValues[1].toIntOrNull()
+                    it.groupValues[3].toIntOrNull()?.let { value -> totalSecrets = value }
+                }
+            }
+            cryptLine.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { crypts = it }
+            deathLine.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { deaths = it }
+            puzzleLine.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { count = it }
+            if (done.containsMatchIn(line)) completed++
         }
+        missingPuzzles = (count - completed).coerceAtLeast(0)
     }
-
-    fun getPuzzleStatus(): String {
-        return "$completedPuzzles/$totalPuzzles"
-    }
-
-    fun getMissingPuzzles(): Int = totalPuzzles - completedPuzzles
 
     fun reset() {
-        completedPuzzles = 0
-        totalPuzzles = 0
+        score = null
+        cleared = null
+        secrets = null
+        totalSecrets = null
+        secretPercent = null
+        crypts = 0
         deaths = 0
-        mimicKilled = false
+        missingPuzzles = 0
     }
 }

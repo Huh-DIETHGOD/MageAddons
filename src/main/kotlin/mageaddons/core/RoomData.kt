@@ -1,17 +1,14 @@
 package mageaddons.core
 
-import mageaddons.core.map.Puzzle
 import mageaddons.core.map.RoomType
 
 data class RoomData(
     val name: String,
     val type: RoomType,
-    val core: Int = 0,
+    val cores: List<Int> = emptyList(),
     val secrets: Int = 0,
-    val puzzle: Puzzle? = null,
-    val crypts: List<Pair<Int, Int>> = emptyList(),
+    val crypts: Int = 0,
+    val trappedChests: Int = 0,
 ) {
-    companion object {
-        val UNKNOWN = RoomData("Unknown", RoomType.NORMAL)
-    }
+    val identified get() = cores.isNotEmpty()
 }

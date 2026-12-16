@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "mageaddons-test",
+  "version": "1.0.0",
+  "environment": "client",
+  "mixins": ["mageaddons-test.mixins.json"],
+  "entrypoints": {
+    "fabric-client-gametest": ["mageaddons.test.ClientSmokeTest"]
+  }
+}

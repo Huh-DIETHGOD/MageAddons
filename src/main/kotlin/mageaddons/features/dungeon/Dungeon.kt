@@ -3,138 +3,112 @@ package mageaddons.features.dungeon
 import mageaddons.config.Config
 import mageaddons.core.DungeonPlayer
 import mageaddons.core.map.*
-import mageaddons.events.ChatEvent
-import mageaddons.features.dungeon.Dungeon.Info.ended
-import mageaddons.utils.Location
-import mageaddons.utils.Location.inDungeons
-import mageaddons.utils.MapUtils
-import mageaddons.utils.TabList
-import mageaddons.utils.Utils.equalsOneOf
-import mageaddons.utils.Utils.sendClientMessage
-import net.minecraft.text.ClickEvent
+import mageaddons.features.combat.RagAxe
+import mageaddons.mc
+import mageaddons.utils.*
+import mageaddons.utils.Utils.clean
+import mageaddons.utils.impl.Floor
 
 object Dungeon {
-    val dungeonTeammates = mutableMapOf<String, DungeonPlayer>()
-    val espDoors = mutableListOf<Door>()
+    val tiles = Array<Tile>(121) { Unknown(it % 11, it / 11) }
+    var rooms = emptyList<UniqueRoom>()
+    var teammates = emptyList<DungeonPlayer>()
+    var keys = 0
+        private set
+    var startTime = 0L
+        private set
+    private var ended = false
+    private var updates = 0
+    private var missed = 0
+    private val keyGain = Regex("""(?i)(?:has obtained (?:a )?(?:wither|blood) key|(?:wither|blood) key was picked up)""")
+    private val keyUsed = Regex("""(?i)(?:blood door has been opened|opened a wither door)""")
 
-    private val keyGainRegex = listOf(
-        Regex(".+ §r§ehas obtained §r§a§r§.+ Key§r§e!§r"),
-        Regex("§r§eA §r§a§r§.+ Key§r§e was picked up!§r")
-    )
-    private val keyUseRegex = listOf(
-        Regex("§r§cThe §r§c§lBLOOD DOOR§r§c has been opened!§r"),
-        Regex("§r§a.+§r§a opened a §r§8§lWITHER §r§adoor!§r"),
-    )
+    fun update() {
+        val sidebar = Scoreboard.read()
+        val tab = TabList.entries()
+        val detected = Location.detect(mc.currentServer?.ip, sidebar, tab)
+        // Visual substitutions must never inherit the HUD demo floor or its exit grace period.
+        DungeonBlockVisuals.observe(detected)
+        val floor = if (Config.forceSkyblock) Floor.F7 else detected
+        if (floor == null && Location.inDungeons && ++missed < 4) return
+        missed = 0
+        if (floor != Location.currentDungeon) {
+            reset()
+            Location.enter(floor)
+        }
+        if (!Location.inDungeons) return
+        if (updates++ % 4 == 0) {
+            if (Config.autoScan && !Location.inBoss) DungeonScan.scan()
+            if (Location.dungeonFloor >= 6 && !MimicDetector.killed && !Location.inBoss) MimicDetector.scan()
+            if (Config.dragonHelper) WitherDragonManager.update()
+        }
+        MapUpdate.updateRooms()
+        MapUpdate.updatePlayers(tab)
+        val lines = sidebar.lines + tab
+        RunInformation.update(lines)
+        BlessingDisplay.update(lines, TabList.footer())
+        ScoreCalculation.update()
+    }
 
     fun onTick() {
-        if (!inDungeons) return
-
-        if (shouldSearchMimic()) {
-            MimicDetector.findMimic()?.let {
-                if (Config.scanChatInfo) sendClientMessage("§7Mimic Room: §c$it")
-                Info.mimicFound = true
-            }
-        }
-
-        if (!MapUtils.calibrated) {
-            MapUtils.calibrated = MapUtils.calibrateMap()
-        }
-
-        if (MapUtils.mapDataUpdated) {
-            MapUpdate.updateRooms()
-            MapUtils.mapDataUpdated = false
-        }
-
-        if (Location.dungeonFloor.equalsOneOf(6, 7)) {
-            MimicDetector.checkMimicDead()
-        }
-        ScoreCalculation.updateScore()
-
-        TabList.getDungeonTabList()?.let {
-            MapUpdate.updatePlayers(it)
-            RunInformation.updatePuzzleCount(it)
-        }
-
-        if (DungeonScan.shouldScan) {
-            DungeonScan.scan()
+        if (Config.witherDoorESP == 0 && !Config.dragonBox) return
+        mc.collectPerTickGizmos().use {
+            if (Location.inBoss) WitherDragonManager.draw() else WitherDoorESP.draw()
         }
     }
 
-    fun onChatPacket(event: ChatEvent) {
-        if (!inDungeons) return
-
-        val formattedText = event.formattedText
-
-        if (formattedText.contains("/showextrastats")) {
+    fun onMessage(raw: String) {
+        if (!Location.inDungeons) return
+        val text = raw.clean()
+        if (text.startsWith("Party >")) { onPartyMessage(text); return }
+        Location.onChat(text)
+        if (Config.bloodCampHelper) BloodCamp.onChatMessage(text)
+        if (Config.ragAxe) RagAxe.onChatMessage(text)
+        if (keyGain.containsMatchIn(text)) keys++
+        if (keyUsed.containsMatchIn(text)) keys = (keys - 1).coerceAtLeast(0)
+        if (text.contains("Here, I found this map") || text.contains("Dungeon starts in 1 second")) {
+            startTime = System.currentTimeMillis()
+        }
+        if (text.contains("/showextrastats") || text.startsWith("EXTRA STATS")) {
+            if (!ended && Config.teamInfo) PlayerTracker.onDungeonEnd()
             ended = true
-            if (Config.teamInfo) {
-                PlayerTracker.onDungeonEnd()
-            }
         }
+        if (text.startsWith("Mimic") || text.startsWith("The Mimic")) MimicDetector.onMessage(text)
+    }
 
-        if (keyGainRegex.any { it.matches(formattedText) }) {
-            Info.keys++
-        }
+    fun onPartyMessage(raw: String) {
+        if (!Location.inDungeons) return
+        val message = raw.clean()
+        if (message.startsWith("Party >")) MimicDetector.onMessage(message.substringAfter(": "))
+    }
 
-        if (keyUseRegex.any { it.matches(formattedText) }) {
-            Info.keys--
-        }
-
-        when {
-            event.text.contains("Starting in 4 seconds.") -> MapUpdate.preloadHeads()
-            event.text.contains("Here, I found this map when I first entered the dungeon.") -> {
-                MapUpdate.getPlayers()
-                Info.startTime = System.currentTimeMillis()
-            }
-        }
+    fun status(): String {
+        val floor = Location.currentDungeon?.displayName ?: return "Not in The Catacombs"
+        val known = rooms.filter { it.room.data.identified }
+        val puzzles = known.filter { it.type == RoomType.PUZZLE }.joinToString { it.name }
+        val doors = tiles.filterIsInstance<Door>().count { it.type == DoorType.WITHER }
+        return "$floor · ${known.size}/${rooms.size} rooms identified · $doors wither doors · " +
+            "${known.sumOf { it.room.data.secrets }} known secrets · ${known.sumOf { it.room.data.crypts }} crypts" +
+            if (puzzles.isBlank()) "" else " · $puzzles"
     }
 
     fun reset() {
-        Info.reset()
-        dungeonTeammates.clear()
-        espDoors.clear()
-        PlayerTracker.roomClears.clear()
-        MapUtils.calibrated = false
-        MapUtils.mapData = null
-        DungeonScan.hasScanned = false
+        tiles.indices.forEach { tiles[it] = Unknown(it % 11, it / 11) }
+        rooms = emptyList()
+        teammates = emptyList()
+        startTime = 0L
+        ended = false
+        keys = 0
+        updates = 0
+        missed = 0
+        MapUpdate.reset()
+        DungeonScan.reset()
         RunInformation.reset()
-    }
-
-    private fun shouldSearchMimic() =
-        !Info.mimicFound && Location.dungeonFloor.equalsOneOf(6, 7)
-
-    object Info {
-        // 6 x 6 room grid, 11 x 11 with connections
-        val dungeonList = Array<Tile>(121) { Unknown(0, 0) }
-        val uniqueRooms = mutableSetOf<UniqueRoom>()
-        var roomCount = 0
-        val puzzles = mutableMapOf<Puzzle, Boolean>()
-
-        var trapType = ""
-        var witherDoors = 0
-        var cryptCount = 0
-        var secretCount = 0
-        var mimicFound = false
-
-        var startTime = 0L
-        var ended = false
-        var keys = 0
-
-        fun reset() {
-            dungeonList.fill(Unknown(0, 0))
-            uniqueRooms.clear()
-            roomCount = 0
-            puzzles.clear()
-
-            trapType = ""
-            witherDoors = 0
-            cryptCount = 0
-            secretCount = 0
-            mimicFound = false
-
-            startTime = 0L
-            ended = false
-            keys = 0
-        }
+        ScoreCalculation.reset()
+        BlessingDisplay.reset()
+        MimicDetector.reset()
+        WitherDragonManager.reset()
+        BloodCamp.reset()
+        RagAxe.reset()
     }
 }

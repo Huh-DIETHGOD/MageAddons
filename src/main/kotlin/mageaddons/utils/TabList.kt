@@ -1,23 +1,14 @@
 package mageaddons.utils
 
-import net.minecraft.client.MinecraftClient
+import mageaddons.mc
+import mageaddons.mixins.TabOverlayAccessor
+import mageaddons.utils.Utils.clean
 
 object TabList {
-    fun getTabList(): List<Pair<String, String>> {
-        val client = MinecraftClient.getInstance()
-        val networkHandler = client.player?.networkHandler ?: return emptyList()
-        return networkHandler.playerList.map {
-            it.profile.name to (it.displayName?.string ?: it.profile.name)
-        }
+    fun entries(): List<String> {
+        val tab = mc.gui.hud.tabList
+        return mc.connection?.listedOnlinePlayers.orEmpty().map { tab.getNameForDisplay(it).string.clean() }
     }
 
-    fun getDungeonTabList(): List<Pair<String, String>> {
-        val tabList = getTabList()
-        // Filter for dungeon player entries (they have class/level info)
-        return tabList.filter { (_, display) ->
-            display.contains("Healer") || display.contains("Mage") ||
-            display.contains("Berserk") || display.contains("Archer") ||
-            display.contains("Tank")
-        }
-    }
+    fun footer(): String = (mc.gui.hud.tabList as TabOverlayAccessor).`mageaddons$getFooter`()?.string.orEmpty().clean()
 }

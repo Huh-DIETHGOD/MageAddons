@@ -1,75 +1,55 @@
 package mageaddons.utils
 
-import net.minecraft.client.MinecraftClient
-import net.minecraft.component.DataComponentTypes
-import net.minecraft.item.Items
-import net.minecraft.item.map.MapState
+import mageaddons.mc
+import net.minecraft.core.component.DataComponents
 
 object MapUtils {
-    private val mc: MinecraftClient get() = MinecraftClient.getInstance()
+    const val ORIGIN = -185
+    const val STEP = 16
+    fun world(grid: Int) = ORIGIN + grid * STEP
+    fun grid(world: Double) = (world - ORIGIN) / STEP
 
-    const val roomSize = 32
-    const val startX = -185
-    const val startZ = -185
-
-    var calibrated = false
-    var mapData: MapState? = null
-    var mapDataUpdated = false
-
-    /**
-     * Attempts to calibrate the dungeon map by finding a filled map in the player's inventory
-     * and extracting its MapState.
-     */
-    fun calibrateMap(): Boolean {
-        val player = mc.player ?: return false
-
-        // Find a filled map item in the player's inventory
-        val mapStack = player.inventory.main.firstOrNull { it.item == Items.FILLED_MAP } ?: return false
-
-        val mapId = mapStack.get(DataComponentTypes.MAP_ID) ?: return false
-        val mapState = mc.world?.getMapState(mapId) ?: return false
-
-        // Check if this is a dungeon map (has dungeon-like dimensions)
-        if (mapState.dimension == mc.world?.dimension) {
-            mapData = mapState
-            return true
+    fun colors(): ByteArray? {
+        val inventory = mc.player?.inventory ?: return null
+        for (slot in 0 until inventory.containerSize) {
+            val id = inventory.getItem(slot).get(DataComponents.MAP_ID) ?: continue
+            val data = mc.level?.getMapData(id) ?: continue
+            if (data.colors.size == 128 * 128) return data.colors
         }
+        return null
+    }
+}
 
-        return false
+data class MapLayout(val x: Int, val z: Int, val size: Int) {
+    fun sample(colors: ByteArray, gx: Int, gz: Int, edge: Boolean = false): Int {
+        val pitch = (size + 4) / 2
+        val px = x + gx * pitch + if (edge && gx % 2 == 0) 1 else size / 2
+        val pz = z + gz * pitch + if (edge && gz % 2 == 0) 1 else size / 2
+        if (px !in 0..127 || pz !in 0..127) return 0
+        return colors[pz * 128 + px].toInt() and 255
     }
 
-    /**
-     * Checks if the map has been updated since last read
-     */
-    fun checkForMapUpdate() {
-        val player = mc.player ?: return
-        val mapStack = player.inventory.main.firstOrNull { it.item == Items.FILLED_MAP } ?: return
-        val mapId = mapStack.get(DataComponentTypes.MAP_ID) ?: return
-        val mapState = mc.world?.getMapState(mapId) ?: return
-
-        if (mapState != mapData) {
-            mapData = mapState
-            mapDataUpdated = true
+    companion object {
+        // An uninterrupted green entrance edge fixes the offset and scale of the server map.
+        fun detect(colors: ByteArray, floor: Int): MapLayout? {
+            if (colors.size != 16384) return null
+            for (z in 0..127) {
+                var x = 0
+                while (x < 128) {
+                    if (colors[z * 128 + x].toInt() != 30) { x++; continue }
+                    val left = x
+                    while (x < 128 && colors[z * 128 + x].toInt() == 30) x++
+                    val size = x - left
+                    if (size != 16 && size != 18) continue
+                    return when (floor) {
+                        0 -> MapLayout(22, 22, size)
+                        1 -> MapLayout(22, 11, size)
+                        2, 3 -> MapLayout(11, 11, size)
+                        else -> MapLayout(left % (size + 4), z % (size + 4), size)
+                    }
+                }
+            }
+            return null
         }
-    }
-
-    /**
-     * Gets a map color at the given map coordinates
-     */
-    fun getMapColor(x: Int, z: Int): Int? {
-        val state = mapData ?: return null
-        val colors = state.colors
-        val index = x + z * 128
-        if (index < 0 || index >= colors.size) return null
-        return colors[index].toInt() and 0xFF
-    }
-
-    /**
-     * Converts world coordinates to dungeon grid coordinates
-     */
-    fun worldToGrid(worldX: Int, worldZ: Int): Pair<Int, Int> {
-        val gridX = (worldX - startX) / (roomSize / 2)
-        val gridZ = (worldZ - startZ) / (roomSize / 2)
-        return Pair(gridX, gridZ)
     }
 }

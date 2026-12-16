@@ -1,96 +1,92 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    kotlin("jvm") version "2.0.20"
-    id("fabric-loom") version "1.9-SNAPSHOT"
-    idea
-    java
+    kotlin("jvm") version "2.5.0"
+    id("net.fabricmc.fabric-loom") version "1.19.7"
 }
 
-val modName: String by project
-val modID: String by project
-val modVersion: String by project
-val minecraftVersion: String by project
-val yarnMappings: String by project
-val loaderVersion: String by project
-val fabricVersion: String by project
-val fabricKotlinVersion: String by project
-val clothConfigVersion: String by project
+val modVersion = providers.gradleProperty("modVersion").get()
+val minecraftVersion = providers.gradleProperty("minecraftVersion").get()
+val loaderVersion = providers.gradleProperty("loaderVersion").get()
+val fabricVersion = providers.gradleProperty("fabricVersion").get()
+val fabricKotlinVersion = providers.gradleProperty("fabricKotlinVersion").get()
+val modMenuVersion = providers.gradleProperty("modMenuVersion").get()
 
-version = modVersion
+version = "$modVersion+mc$minecraftVersion"
 group = "mageaddons"
 
-base {
-    archivesName.set(modName)
-}
-
 repositories {
-    maven("https://maven.terraformersmc.com/releases/")
-    maven("https://maven.shedaniel.me/")
-    maven("https://maven.fabricmc.net/")
     mavenCentral()
+    maven("https://maven.terraformersmc.com/releases/") {
+        content { includeGroup("com.terraformersmc") }
+    }
 }
 
 dependencies {
     minecraft("com.mojang:minecraft:$minecraftVersion")
-    mappings("net.fabricmc:yarn:$yarnMappings:v2")
-    modImplementation("net.fabricmc:fabric-loader:$loaderVersion")
-
-    // Fabric API
-    modImplementation("net.fabricmc.fabric-api:fabric-api:$fabricVersion")
-
-    // Fabric Language Kotlin
-    modImplementation("net.fabricmc:fabric-language-kotlin:$fabricKotlinVersion")
-
-    // Cloth Config for configuration GUI
-    modApi("me.shedaniel.cloth:cloth-config-fabric:$clothConfigVersion") {
-        exclude(group = "net.fabricmc.fabric-api")
-    }
-
-    // ModMenu integration
-    modImplementation("com.terraformersmc:modmenu:10.0.0")
+    implementation("net.fabricmc:fabric-loader:$loaderVersion")
+    implementation("net.fabricmc.fabric-api:fabric-api:$fabricVersion")
+    implementation("net.fabricmc:fabric-language-kotlin:$fabricKotlinVersion")
+    compileOnly("com.terraformersmc:modmenu:$modMenuVersion") { isTransitive = false }
+    testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.1")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.14.1")
 }
 
-loom {
-    accessWidenerPath.set(file("src/main/resources/mageaddons.accesswidener"))
-
-    runs {
-        getByName("client") {
-            ideConfigGenerated(true)
-        }
-    }
-}
-
-tasks {
-    processResources {
-        inputs.property("modname", modName)
-        inputs.property("modid", modID)
-        inputs.property("version", project.version)
-        inputs.property("minecraftVersion", minecraftVersion)
-
-        filesMatching("fabric.mod.json") {
-            expand(
-                mapOf(
-                    "modname" to modName,
-                    "modid" to modID,
-                    "version" to project.version,
-                    "minecraftVersion" to minecraftVersion,
-                ),
-            )
-        }
-    }
-
-    withType<JavaCompile> {
-        options.encoding = "UTF-8"
-        options.release.set(21)
-    }
+tasks.processResources {
+    val props = mapOf(
+        "version" to project.version, "minecraft" to minecraftVersion, "loader" to loaderVersion,
+        "api" to fabricVersion, "kotlin" to fabricKotlinVersion,
+    )
+    inputs.properties(props)
+    filesMatching("fabric.mod.json") { expand(props) }
 }
 
 java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
     withSourcesJar()
 }
+tasks.withType<JavaCompile>().configureEach { options.release = 25 }
+kotlin { compilerOptions.jvmTarget = JvmTarget.JVM_25 }
+tasks.test { useJUnitPlatform() }
+tasks.jar { from("LICENSE", "LICENSE_YQLOSS") }
 
-kotlin {
-    jvmToolchain(21)
+// Opt in only on a machine with a display. No dedicated server is started.
+if (providers.gradleProperty("clientTests").isPresent) {
+    fabricApi {
+        configureTests {
+            createSourceSet.set(true)
+            modId.set("mageaddons-test")
+            enableGameTests.set(false)
+            enableClientGameTests.set(true)
+            clearRunDirectory.set(false)
+        }
+    }
+}
+
+if (providers.gradleProperty("withModMenu").isPresent) {
+    dependencies {
+        runtimeOnly("com.terraformersmc:modmenu:$modMenuVersion") { isTransitive = false }
+    }
+}
+
+// Bundle only the two installable Fabric mods, never Minecraft or the dev classpath.
+val clientMods = configurations.create("clientMods") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    clientMods("net.fabricmc.fabric-api:fabric-api:$fabricVersion")
+    clientMods("net.fabricmc:fabric-language-kotlin:$fabricKotlinVersion")
+}
+tasks.register<Zip>("clientPack") {
+    group = "distribution"
+    description = "Package MageAddons and its required client mods."
+    archiveClassifier.set("fabric")
+    into("mods") {
+        from(tasks.jar)
+        from(clientMods)
+    }
+    from("README.md", "LICENSE", "LICENSE_YQLOSS")
 }

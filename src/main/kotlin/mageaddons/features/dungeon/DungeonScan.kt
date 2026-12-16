@@ -1,175 +1,131 @@
 package mageaddons.features.dungeon
 
-import mageaddons.MageAddons.mc
 import mageaddons.config.Config
 import mageaddons.core.RoomData
 import mageaddons.core.map.*
-import mageaddons.utils.Location.dungeonFloor
+import mageaddons.mc
+import mageaddons.utils.MapUtils
 import mageaddons.utils.RoomDataLoader
-import mageaddons.utils.Utils.equalsOneOf
 import mageaddons.utils.Utils.sendClientMessage
-import net.minecraft.block.Blocks
-import net.minecraft.util.math.BlockPos
-import net.minecraft.util.math.ChunkSectionPos
-import kotlin.math.ceil
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.util.datafix.fixes.BlockStateData
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.levelgen.Heightmap
 
-/**
- * Handles everything related to scanning the dungeon. Running [scan] will update [Dungeon.Info].
- */
+/** The bundled fingerprints use decimal block IDs from before the Flattening. */
+object RoomFingerprint {
+    private val legacy by lazy {
+        buildMap {
+            for (state in 0 until (256 shl 4)) {
+                val name = BlockStateData.upgradeBlock(state).removePrefix("minecraft:")
+                putIfAbsent(name, state shr 4)
+            }
+            put("air", 0)
+            put("cave_air", 0)
+            put("void_air", 0)
+            put("stone", 1)
+            put("grass_block", 2)
+            put("water", 9)
+            put("lava", 11)
+            put("dirt_path", 208)
+            put("short_grass", 31)
+            put("grass", 31)
+            put("cobweb", 30)
+            put("bricks", 45)
+            put("oak_sign", 63)
+            put("oak_wall_sign", 68)
+            put("stone_bricks", 98)
+            put("mossy_stone_bricks", 98)
+            put("cracked_stone_bricks", 98)
+            put("chiseled_stone_bricks", 98)
+        }
+    }
+    private val cache = mutableMapOf<Block, Int>()
+
+    fun legacyId(path: String): Int = legacy[path] ?: 0
+
+    fun hash(read: (Int) -> Int): Int {
+        var foundation = 0
+        val column = StringBuilder(192)
+        for (y in 140 downTo 12) {
+            val id = read(y)
+            if (id == 0 && y < 69 && foundation >= 2) {
+                repeat(y - 11) { column.append('0') }
+                break
+            }
+            foundation = if (id == 7) foundation + 1 else 0
+            // Chests and replaceable planks are excluded by the rooms.json format.
+            if (id != 5 && id != 54 && id != 146) column.append(id)
+        }
+        return column.toString().hashCode()
+    }
+
+    fun identify(level: ClientLevel, x: Int, z: Int): RoomData? {
+        val cursor = BlockPos.MutableBlockPos()
+        val chunk = level.getChunk(x shr 4, z shr 4)
+        val core = hash { y ->
+            val block = chunk.getBlockState(cursor.set(x, y, z)).block
+            cache.getOrPut(block) { legacyId(BuiltInRegistries.BLOCK.getKey(block).path) }
+        }
+        return RoomDataLoader.findRoomData(core)
+    }
+}
+
 object DungeonScan {
-    /**
-     * The size of each dungeon room in blocks.
-     */
-    const val roomSize = 32
+    private val scanned = BooleanArray(121)
+    private var summaryShown = false
 
-    /**
-     * The starting coordinates to start scanning (the north-west corner).
-     */
-    const val startX = -185
-    const val startZ = -185
-
-    private var lastScanTime = 0L
-    var isScanning = false
-    var hasScanned = false
-
-    val shouldScan: Boolean
-        get() = Config.autoScan && !isScanning && !hasScanned &&
-            System.currentTimeMillis() - lastScanTime >= 250 && dungeonFloor != -1
-
-    fun scan() {
-        isScanning = true
-        var allChunksLoaded = true
-
-        // Scans the dungeon in a 11x11 grid.
-        for (x in 0..10) {
-            for (z in 0..10) {
-                // Translates the grid index into world position.
-                val xPos = startX + x * (roomSize / 2)
-                val zPos = startZ + z * (roomSize / 2)
-
-                val chunkPos = ChunkSectionPos.from(xPos, 0, zPos)
-                val world = mc.world ?: continue
-                if (!world.isChunkLoaded(chunkPos.x shr 2, chunkPos.z shr 2)) {
-                    allChunksLoaded = false
-                    continue
-                }
-
-                // Skip already scanned rooms
-                if (Dungeon.Info.dungeonList[x + z * 11].run {
-                        this !is Unknown && (this as? Room)?.data?.name != "Unknown"
-                    }) continue
-
-                scanRoom(xPos, zPos, z, x)?.let { tile ->
-                    val prev = Dungeon.Info.dungeonList[z * 11 + x]
-                    if (tile is Room) {
-                        if ((prev as? Room)?.uniqueRoom != null) {
-                            prev.uniqueRoom?.addTile(x, z, tile)
-                        } else if (Dungeon.Info.uniqueRooms.none { unique -> unique.name == tile.data.name }) {
-                            UniqueRoom(x, z, tile)
-                        }
-                        MapUpdate.roomAdded = true
-                    }
-                    Dungeon.Info.dungeonList[z * 11 + x] = tile
-                    MapRenderList.renderUpdated = true
-                }
-            }
-        }
-
-        if (MapUpdate.roomAdded) {
-            MapUpdate.updateUniques()
-        }
-
-        if (allChunksLoaded) {
-            hasScanned = true
-            if (Config.scanChatInfo) {
-                val maxSecrets = ceil(Dungeon.Info.secretCount * ScoreCalculation.getSecretPercent())
-                var maxBonus = 5
-                if (dungeonFloor.equalsOneOf(6, 7)) maxBonus += 2
-                if (ScoreCalculation.paul) maxBonus += 10
-                val minSecrets = ceil(maxSecrets * (40 - maxBonus) / 40).toInt()
-
-                sendClientMessage("§aScan Finished!")
-                sendClientMessage("§aPuzzles (§c${Dungeon.Info.puzzles.size}§a): §d${Dungeon.Info.puzzles.keys.joinToString { it.roomDataName }}")
-                sendClientMessage("§6Trap: §a${Dungeon.Info.trapType}")
-                sendClientMessage("§8Wither Doors: §7${Dungeon.Info.witherDoors - 1}")
-                sendClientMessage("§7Total Crypts: §6${Dungeon.Info.cryptCount}")
-                sendClientMessage("§7Total Secrets: §b${Dungeon.Info.secretCount}")
-                sendClientMessage("§7Minimum Secrets: §e$minSecrets")
-            }
-        }
-
-        lastScanTime = System.currentTimeMillis()
-        isScanning = false
+    fun reset() {
+        scanned.fill(false)
+        summaryShown = false
     }
 
-    /**
-     * Scans a single room at the given world coordinates.
-     * @return The Tile (Room or Door) found at this position, or null
-     */
-    fun scanRoom(worldX: Int, worldZ: Int, gridZ: Int, gridX: Int): Tile? {
-        val world = mc.world ?: return null
-        // Check center block to determine room type
-        val centerX = worldX + roomSize / 4
-        val centerZ = worldZ + roomSize / 4
-
-        // Check for door tiles (at corners of rooms)
-        if (gridX % 2 == 1 && gridZ % 2 == 1) {
-            // This is between 4 rooms - check for door
-            val pos = BlockPos(worldX, 70, worldZ)
-            val block = world.getBlockState(pos)
-            val doorType = DoorType.fromMapColor(block.block.hashCode() and 0xFF)
-            if (doorType != null) {
-                val door = Door(gridX, gridZ, doorType)
-                if (doorType == DoorType.WITHER) {
-                    Dungeon.Info.witherDoors++
+    fun scan(manual: Boolean = false) {
+        val level = mc.level ?: return
+        if (manual) reset()
+        val tiles = Dungeon.tiles
+        for (index in tiles.indices) {
+            val gx = index % 11
+            val gz = index / 11
+            if (gx % 2 == 1 && gz % 2 == 1) continue
+            val previous = tiles[index]
+            if (scanned[index] && previous !is Door) continue
+            val x = MapUtils.world(gx)
+            val z = MapUtils.world(gz)
+            if (!level.hasChunk(x shr 4, z shr 4)) continue
+            val height = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z)
+            if (height < 12) continue
+            if (gx % 2 == 0 && gz % 2 == 0) {
+                val data = RoomFingerprint.identify(level, x, z)
+                if (data != null) {
+                    tiles[index] = Room(gx, gz, data).also { it.state = previous.state }
+                } else if (previous is Unknown) {
+                    tiles[index] = Room(gx, gz, RoomData("Unknown", RoomType.NORMAL))
                 }
-                return door
+            } else {
+                val block = level.getBlockState(BlockPos(x, 69, z)).block
+                val type = when {
+                    block == Blocks.COAL_BLOCK -> DoorType.WITHER
+                    block == Blocks.DYED_TERRACOTTA.red() -> DoorType.BLOOD
+                    block == Blocks.INFESTED_STONE || block == Blocks.INFESTED_STONE_BRICKS -> DoorType.ENTRANCE
+                    height == 74 || height == 82 -> DoorType.NORMAL
+                    else -> null
+                }
+                if (previous is Door && previous.type == DoorType.WITHER) {
+                    previous.opened = block == Blocks.AIR
+                } else if (type != null) {
+                    tiles[index] = Door(gx, gz, type)
+                }
             }
+            scanned[index] = true
         }
-
-        // Scan room center for type identification
-        val blockStates = mutableListOf<net.minecraft.block.BlockState>()
-        for (dx in 0 until roomSize / 2 step 4) {
-            for (dz in 0 until roomSize / 2 step 4) {
-                val pos = BlockPos(worldX + dx, 70, worldZ + dz)
-                val state = world.getBlockState(pos)
-                if (state.block != Blocks.AIR) {
-                    blockStates.add(state)
-                }
-            }
+        MapUpdate.groupRooms()
+        if (manual || (!summaryShown && scanned.indices.all { scanned[it] || it % 11 % 2 == 1 || it / 11 % 2 == 1 })) {
+            summaryShown = true
+            if (manual || Config.scanChatInfo) sendClientMessage(Dungeon.status())
         }
-
-        // Determine room type from blocks
-        val roomType = determineRoomType(blockStates)
-        val core = calculateCore(blockStates)
-        val roomData = RoomDataLoader.findRoomData(core) ?: RoomData("Unknown", roomType)
-
-        return Room(gridX, gridZ, roomData).also { room ->
-            room.core = core
-            when (roomType) {
-                RoomType.PUZZLE -> {
-                    roomData.puzzle?.let { Dungeon.Info.puzzles[it] = false }
-                }
-                RoomType.TRAP -> {
-                    Dungeon.Info.trapType = roomData.name
-                }
-                else -> {}
-            }
-            Dungeon.Info.secretCount += roomData.secrets
-        }
-    }
-
-    private fun determineRoomType(states: List<net.minecraft.block.BlockState>): RoomType {
-        // Determine room type based on block composition
-        // This is a simplified version - the full version uses specific block patterns
-        if (states.any { it.block == Blocks.REDSTONE_BLOCK }) return RoomType.BLOOD
-        if (states.any { it.block == Blocks.EMERALD_BLOCK }) return RoomType.ENTRANCE
-        // More room type detection logic here...
-        return RoomType.NORMAL
-    }
-
-    private fun calculateCore(states: List<net.minecraft.block.BlockState>): Int {
-        // Calculate a hash from the blocks found in the room center
-        return states.sumOf { it.block.hashCode() }.let { it xor (it ushr 16) } and 0xFFFF
     }
 }

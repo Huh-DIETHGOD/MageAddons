@@ -1,831 +1,202 @@
 package mageaddons.config
 
-import mageaddons.features.QOL.Autofisher
 import mageaddons.utils.Color
-import me.shedaniel.clothconfig2.api.ConfigBuilder
-import me.shedaniel.clothconfig2.api.ConfigCategory
-import me.shedaniel.clothconfig2.api.ConfigEntryBuilder
-import net.minecraft.client.gui.screen.Screen
-import net.minecraft.text.Text
+import net.minecraft.client.gui.screens.Screen
+import kotlin.reflect.KMutableProperty1
 
-object Config {
-    // ===== Dungeon General =====
-    var mapEnabled = true
-    var autoScan = true
-    var scanChatInfo = true
-    var mapShowRunInformation = true
-    var scoreElementEnabled = false
-    var bloodCampHelper = false
-    var witherDoorESP = 0
-    var mapX = 10
-    var mapY = 10
-    var mapScale = 1.25f
+fun Settings.createConfigScreen(parent: Screen?, initial: Section = Section.GENERAL): Screen =
+    MageConfigScreen(parent, this, initial)
 
-    // ===== Dungeon Message =====
-    var mimicMessageEnabled = false
-    var mimicMessage = "Mimic Killed!"
-    var scoreMessage = 0
-    var scoreTitle = 0
-    var message270 = "270 Score"
-    var message300 = "300 Score"
-    var timeTo300 = false
+enum class Section(val label: String, val dungeon: Boolean = true) {
+    GENERAL("General"), MESSAGE("Message"), MAP("Map"), RENDER("Map Render"), P5("P5"),
+    BLESSING("Blessing"), COLORS("Colors"), SCORE("Score"), RUN("Run Info"),
+    BLOCKS("Block Visuals"),
+    COMBAT("Combat", false), QOL("QOL", false), OTHER("Other Features", false), DEBUG("Debug", false);
 
-    // ===== Dungeon Map =====
-    var mapHideInBoss = false
-    var playerHeads = 0
-    var scoreHideInBoss = false
-    var playerNameScale = 0.8f
-    var playerHeadScale = 1.0f
-    var mapRoomNames = 2
-    var mapVanillaMarker = false
-    var textScale = 0.75f
+    val path get() = if (dungeon) "Dungeon / $label" else label
+}
 
-    // ===== Dungeon Map Render =====
-    var mapBackground = Color(0, 0, 0, 100)
-    var mapBorder = Color(0, 0, 0, 255)
-    var mapBorderWidth = 3f
-    var mapDarkenUndiscovered = true
-    var mapDarkenPercent = 0.4f
-    var mapGrayUndiscovered = false
-    var mapRoomSecrets = 0
-    var mapCenterRoomName = true
-    var mapColorText = true
-    var mapCheckmark = 1
-    var mapCenterCheckmark = true
+typealias Key<T> = KMutableProperty1<Settings, T>
 
-    // ===== Dungeon P5 =====
-    var dragonHelper = false
-    var splitManager = false
-    var easySplitPower = 0
-    var dragonBox = false
+sealed class Option<T>(val name: String, val key: Key<T>, val hint: String = "") {
+    fun copy(from: Settings, to: Settings) = key.set(to, key.get(from))
+    fun changed(a: Settings, b: Settings) = key.get(a) != key.get(b)
 
-    // ===== Dungeon Blessing =====
-    var blessingDisplay = false
-    var displayPower = true
-    var displayTime = true
-    var displayStone = false
-    var displayLife = false
-    var displayWisdom = false
-    var blessingX = 10
-    var blessingY = 10
+    class Toggle(name: String, key: Key<Boolean>, hint: String) : Option<Boolean>(name, key, hint)
+    class Number(name: String, key: Key<Int>, val max: Int, hint: String) : Option<Int>(name, key, hint)
+    class Scale(name: String, key: Key<Float>, val min: Float, val max: Float) : Option<Float>(name, key)
+    class Choice(name: String, key: Key<Int>, val labels: List<String>) : Option<Int>(name, key)
+    class Message(name: String, key: Key<String>) : Option<String>(name, key)
+    class Tint(name: String, key: Key<Color>) : Option<Color>(name, key)
+}
 
-    // ===== Dungeon Color =====
-    var colorBloodDoor = Color(231, 0, 0)
-    var colorEntranceDoor = Color(20, 133, 0)
-    var colorRoomDoor = Color(92, 52, 14)
-    var colorWitherDoor = Color(0, 0, 0)
-    var colorOpenWitherDoor = Color(92, 52, 14)
-    var colorUnopenedDoor = Color(65, 65, 65)
-    var colorBlood = Color(255, 0, 0)
-    var colorEntrance = Color(20, 133, 0)
-    var colorFairy = Color(224, 0, 255)
-    var colorMiniboss = Color(254, 223, 0)
-    var colorRoom = Color(107, 58, 17)
-    var colorRoomMimic = Color(186, 66, 52)
-    var colorPuzzle = Color(117, 0, 133)
-    var colorRare = Color(255, 203, 89)
-    var colorTrap = Color(216, 127, 51)
-    var colorUnopened = Color(65, 65, 65)
-    var colorTextCleared = Color(255, 255, 255)
-    var colorTextUncleared = Color(170, 170, 170)
-    var colorTextGreen = Color(85, 255, 85)
-    var colorTextFailed = Color(255, 255, 255)
-    var witherDoorNoKeyColor = Color(255, 0, 0)
-    var witherDoorKeyColor = Color(0, 255, 0)
+private class Group {
+    val items = mutableListOf<Option<*>>()
+    fun toggle(name: String, key: Key<Boolean>, hint: String = "") { items += Option.Toggle(name, key, hint) }
+    fun number(name: String, key: Key<Int>, max: Int = 4096, hint: String = "") { items += Option.Number(name, key, max, hint) }
+    fun scale(name: String, key: Key<Float>, min: Float = .1f, max: Float = 4f) { items += Option.Scale(name, key, min, max) }
+    fun choice(name: String, key: Key<Int>, vararg labels: String) { items += Option.Choice(name, key, labels.toList()) }
+    fun message(name: String, key: Key<String>) { items += Option.Message(name, key) }
+    fun color(name: String, key: Key<Color>) { items += Option.Tint(name, key) }
+}
 
-    // ===== Dungeon Score =====
-    var scoreX = 10
-    var scoreY = 10
-    var scoreScale = 1.0f
-    var scoreTotalScore = 2
-    var scoreMinimizedName = false
-    var scoreAssumeSpirit = true
-    var scoreSecrets = 1
-    var scoreCrypts = false
-    var scoreMimic = false
-    var scoreDeaths = false
-    var scorePuzzles = 0
-
-    // ===== Dungeon Run Information =====
-    var runInformationScore = true
-    var runInformationSecrets = 1
-    var runInformationCrypts = true
-    var runInformationMimic = true
-    var runInformationDeaths = true
-
-    // ===== QOL =====
-    var equipmentHotKeyEnabled = false
-    var wardrobeHotKeyEnabled = false
-
-    // ===== Other Features =====
-    var witherDoorOutlineWidth = 3f
-    var apiKey = ""
-    var teamInfo = false
-    var witherDoorOutline = 1.0f
-    var witherDoorFill = 0.25f
-
-    // ===== Combat RagAxe =====
-    var ragAxe = false
-    var ragAxeAnnouncer = false
-
-    // ==== QOL Autofisher ====
-    var autofisher = false
-    var autofisherTickBetweenFish = 20
-    var autofisherPullBackTick = 20
-
-    // ===== Debug =====
-    var developerMode = false
-    var testCommandEnabled = false
-    var forceSkyblock = false
-    var paulBonus = false
-    var renderBeta = false
-    var forceBlessingDisplay = false
-
-    // ===== Config GUI =====
-
-    /** Convert an ARGB int (as used by Cloth Config color fields) to our Color */
-    private fun Int.fromArgb(): Color = Color((this shr 16) and 0xFF, (this shr 8) and 0xFF, this and 0xFF, (this shr 24) and 0xFF)
-
-    fun createConfigScreen(parent: Screen?): Screen {
-        val builder =
-            ConfigBuilder
-                .create()
-                .setParentScreen(parent)
-                .setTitle(Text.literal("Mage Addons"))
-
-        val entryBuilder = builder.entryBuilder()
-
-        // Dungeon General
-        val dungeonGeneral = builder.getOrCreateCategory(Text.literal("Dungeon - General"))
-        addDungeonGeneral(entryBuilder, dungeonGeneral)
-
-        // Dungeon Message
-        val dungeonMessage = builder.getOrCreateCategory(Text.literal("Dungeon - Message"))
-        addDungeonMessage(entryBuilder, dungeonMessage)
-
-        // Dungeon Map
-        val dungeonMap = builder.getOrCreateCategory(Text.literal("Dungeon - Map"))
-        addDungeonMap(entryBuilder, dungeonMap)
-
-        // Dungeon Map Render
-        val dungeonRender = builder.getOrCreateCategory(Text.literal("Dungeon - Map Render"))
-        addDungeonMapRender(entryBuilder, dungeonRender)
-
-        // Dungeon P5
-        val dungeonP5 = builder.getOrCreateCategory(Text.literal("Dungeon - P5"))
-        addDungeonP5(entryBuilder, dungeonP5)
-
-        // Dungeon Blessing
-        val dungeonBlessing = builder.getOrCreateCategory(Text.literal("Dungeon - Blessing"))
-        addDungeonBlessing(entryBuilder, dungeonBlessing)
-
-        // Dungeon Colors
-        val dungeonColor = builder.getOrCreateCategory(Text.literal("Dungeon - Colors"))
-        addDungeonColors(entryBuilder, dungeonColor)
-
-        // Dungeon Score
-        val dungeonScore = builder.getOrCreateCategory(Text.literal("Dungeon - Score"))
-        addDungeonScore(entryBuilder, dungeonScore)
-
-        // Dungeon Run Information
-        val dungeonRunInfo = builder.getOrCreateCategory(Text.literal("Dungeon - Run Info"))
-        addDungeonRunInfo(entryBuilder, dungeonRunInfo)
-
-        // Combat
-        val combat = builder.getOrCreateCategory(Text.literal("Combat"))
-        addCombat(entryBuilder, combat)
-
-        // QOL
-        val qol = builder.getOrCreateCategory(Text.literal("QOL"))
-        addQOL(entryBuilder, qol)
-
-        // Other Features
-        val other = builder.getOrCreateCategory(Text.literal("Other Features"))
-        addOtherFeatures(entryBuilder, other)
-
-        // Debug
-        val debug = builder.getOrCreateCategory(Text.literal("Debug"))
-        addDebug(entryBuilder, debug)
-
-        builder.setSavingRunnable {
-            // Config is already updated via the field references
-            // Sync the Autofisher module state with the (possibly changed) config
-            Autofisher.syncFromConfig()
+object ConfigMenu {
+    val sections = buildMap<Section, List<Option<*>>> {
+        fun group(section: Section, block: Group.() -> Unit) {
+            put(section, Group().apply(block).items.toList())
         }
-
-        return builder.build()
+        group(Section.GENERAL) {
+            toggle("Map enabled", Settings::mapEnabled, "Show the dungeon minimap.")
+            toggle("Automatic scan", Settings::autoScan, "Identify rooms in loaded chunks.")
+            toggle("Chat info", Settings::scanChatInfo, "Report room totals after a scan.")
+            toggle("Show run info", Settings::mapShowRunInformation, "Add run statistics below the map.")
+            toggle("Score element", Settings::scoreElementEnabled, "Show a separate score panel.")
+            toggle("Blood camp helper", Settings::bloodCampHelper, "Track Watcher announcements.")
+            choice("Wither door highlight", Settings::witherDoorESP, "Off", "Nearest", "All")
+        }
+        group(Section.MESSAGE) {
+            toggle("Mimic message", Settings::mimicMessageEnabled, "Show a local notification on kill.")
+            message("Mimic text", Settings::mimicMessage)
+            choice("Score messages", Settings::scoreMessage, "Off", "300", "270 and 300")
+            choice("Score titles", Settings::scoreTitle, "Off", "300", "270 and 300")
+            message("270 message", Settings::message270)
+            message("300 message", Settings::message300)
+            toggle("Time to 300", Settings::timeTo300)
+        }
+        group(Section.MAP) {
+            number("Map X", Settings::mapX)
+            number("Map Y", Settings::mapY)
+            scale("Map scale", Settings::mapScale)
+            toggle("Hide in boss", Settings::mapHideInBoss)
+            choice("Player names", Settings::playerHeads, "Off", "Holding leap", "Always")
+            scale("Name scale", Settings::playerNameScale)
+            scale("Marker scale", Settings::playerHeadScale)
+            choice("Room names", Settings::mapRoomNames, "Off", "Puzzle and trap", "All")
+            toggle("Directional player marker", Settings::mapVanillaMarker)
+            scale("Text scale", Settings::textScale)
+        }
+        group(Section.RENDER) {
+            color("Background", Settings::mapBackground)
+            color("Border", Settings::mapBorder)
+            scale("Border width", Settings::mapBorderWidth, 0f, 10f)
+            choice("Room secrets", Settings::mapRoomSecrets, "Off", "Show")
+            choice("Check marks", Settings::mapCheckmark, "Off", "Default", "Legacy", "NEU")
+            toggle("Gray undiscovered rooms", Settings::mapGrayUndiscovered)
+            toggle("Darken undiscovered rooms", Settings::mapDarkenUndiscovered)
+            scale("Darken amount", Settings::mapDarkenPercent, 0f, 1f)
+        }
+        group(Section.P5) {
+            toggle("Dragon helper", Settings::dragonHelper, "Track a loaded dragon in the boss fight.")
+            toggle("Dragon box", Settings::dragonBox, "Outline the tracked target.")
+        }
+        group(Section.BLESSING) {
+            toggle("Blessing display", Settings::blessingDisplay, "Show active blessings in The Catacombs.")
+            choice("Stat bonuses", Settings::blessingStats, "Levels only", "Strength & crit", "All stats")
+            toggle("Roman numerals", Settings::blessingRoman, "Show XIV instead of 14.")
+            toggle("Stat symbols", Settings::blessingSymbols)
+            toggle("Panel background", Settings::blessingBackground)
+            toggle("Power", Settings::displayPower, "Strength and critical damage.")
+            color("Power color", Settings::powerColor)
+            toggle("Time", Settings::displayTime, "Health, defense, strength and intelligence.")
+            color("Time color", Settings::timeColor)
+            toggle("Stone", Settings::displayStone, "Defense and damage.")
+            color("Stone color", Settings::stoneColor)
+            toggle("Life", Settings::displayLife, "Health and health regeneration.")
+            color("Life color", Settings::lifeColor)
+            toggle("Wisdom", Settings::displayWisdom, "Intelligence and speed.")
+            color("Wisdom color", Settings::wisdomColor)
+            number("Forbidden Blessing", Settings::forbiddenBlessing, 10, "Essence shop perk level, 0 to 10.")
+            number("Faker bonus (%)", Settings::fakerBonus, 10, "Mimic Shard bonus, 0 to 10 percent.")
+            toggle("Paul · Benediction", Settings::benediction, "25% stronger blessings. Separate from score.")
+            number("Base strength", Settings::baseStrength, 1000000, "Before blessings. Set 0 to hide the estimate.")
+            number("Blessing X", Settings::blessingX)
+            number("Blessing Y", Settings::blessingY)
+            scale("Blessing scale", Settings::blessingScale)
+        }
+        group(Section.COLORS) {
+            color("Normal", Settings::colorRoom)
+            color("Blood", Settings::colorBlood)
+            color("Entrance", Settings::colorEntrance)
+            color("Fairy", Settings::colorFairy)
+            color("Miniboss", Settings::colorMiniboss)
+            color("Puzzle", Settings::colorPuzzle)
+            color("Rare", Settings::colorRare)
+            color("Trap", Settings::colorTrap)
+            color("Mimic", Settings::colorRoomMimic)
+            color("Unopened", Settings::colorUnopened)
+            color("Blood door", Settings::colorBloodDoor)
+            color("Entrance door", Settings::colorEntranceDoor)
+            color("Normal door", Settings::colorRoomDoor)
+            color("Wither door", Settings::colorWitherDoor)
+            color("Open wither door", Settings::colorOpenWitherDoor)
+            color("Unopened door", Settings::colorUnopenedDoor)
+            color("With key", Settings::witherDoorKeyColor)
+            color("Without key", Settings::witherDoorNoKeyColor)
+            color("Cleared text", Settings::colorTextCleared)
+            color("Uncleared text", Settings::colorTextUncleared)
+            color("Completed text", Settings::colorTextGreen)
+            color("Failed text", Settings::colorTextFailed)
+        }
+        group(Section.SCORE) {
+            number("Score X", Settings::scoreX)
+            number("Score Y", Settings::scoreY)
+            scale("Score scale", Settings::scoreScale)
+            toggle("Hide in boss", Settings::scoreHideInBoss)
+            choice("Score display", Settings::scoreTotalScore, "Off", "On", "Separate")
+            toggle("Short labels", Settings::scoreMinimizedName)
+            toggle("Assume Spirit pet on first death", Settings::scoreAssumeSpirit)
+            choice("Secrets", Settings::scoreSecrets, "Off", "Total", "Total and missing")
+            toggle("Crypts", Settings::scoreCrypts)
+            toggle("Mimic", Settings::scoreMimic)
+            toggle("Deaths", Settings::scoreDeaths)
+        }
+        group(Section.RUN) {
+            toggle("Score", Settings::runInformationScore)
+            choice("Secrets", Settings::runInformationSecrets, "Off", "Total", "Total and missing")
+            toggle("Crypts", Settings::runInformationCrypts)
+            toggle("Mimic", Settings::runInformationMimic)
+            toggle("Deaths", Settings::runInformationDeaths)
+        }
+        group(Section.BLOCKS) {
+            toggle("Block visuals", Settings::dungeonBlockVisuals, "Replace models in The Catacombs only.")
+        }
+        group(Section.COMBAT) {
+            toggle("Ragnarok Axe tracker", Settings::ragAxe)
+            toggle("Ragnarok Axe notification", Settings::ragAxeAnnouncer)
+        }
+        group(Section.QOL) {
+            toggle("Fishing helper", Settings::autofisher, "Bite alerts online. Automatic only in singleplayer.")
+            number("Recast delay (ticks)", Settings::autofisherTickBetweenFish, 200)
+            number("Reel delay (ticks)", Settings::autofisherPullBackTick, 100)
+        }
+        group(Section.OTHER) {
+            toggle("Team info", Settings::teamInfo, "Show a local end-of-run summary.")
+            scale("Door outline width", Settings::witherDoorOutlineWidth, 1f, 10f)
+            scale("Door outline opacity", Settings::witherDoorOutline, 0f, 1f)
+            scale("Door fill opacity", Settings::witherDoorFill, 0f, 1f)
+        }
+        group(Section.DEBUG) {
+            toggle("Force SkyBlock", Settings::forceSkyblock, "Simulate F7 for this session.")
+            toggle("Paul score bonus", Settings::paulBonus, "Add 10 to estimated scores only.")
+        }
     }
+    val all = sections.values.flatten()
+    val defaults = Settings()
 
-    private fun addDungeonGeneral(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Map Enabled"), mapEnabled)
-                .setDefaultValue(true)
-                .setTooltip(Text.literal("Render the map"))
-                .setSaveConsumer { mapEnabled = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Auto Scan"), autoScan)
-                .setDefaultValue(
-                    true,
-                ).setTooltip(Text.literal("Automatically scans when entering dungeon"))
-                .setSaveConsumer { autoScan = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Chat Info"), scanChatInfo)
-                .setDefaultValue(
-                    true,
-                ).setTooltip(Text.literal("Show dungeon overview info after scanning"))
-                .setSaveConsumer { scanChatInfo = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Show Run Info"), mapShowRunInformation)
-                .setDefaultValue(
-                    true,
-                ).setTooltip(Text.literal("Shows run information under map"))
-                .setSaveConsumer { mapShowRunInformation = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Score Element"), scoreElementEnabled)
-                .setDefaultValue(
-                    false,
-                ).setTooltip(Text.literal("Shows separate score element"))
-                .setSaveConsumer { scoreElementEnabled = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Blood Camp Helper"), bloodCampHelper)
-                .setDefaultValue(
-                    false,
-                ).setTooltip(Text.literal("Helps blood camp and announcements"))
-                .setSaveConsumer { bloodCampHelper = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Wither Door ESP"), witherDoorESP, 0, 2)
-                .setDefaultValue(0)
-                .setTextGetter { value ->
-                    Text.literal(
-                        when (value) {
-                            0 -> "Off"
-                            1 -> "First"
-                            2 -> "All"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { witherDoorESP = it }
-                .build(),
-        )
+    fun search(query: String): Map<Section, List<Option<*>>> {
+        val words = query.lowercase().trim().split(Regex("\\s+"))
+        if (query.isBlank()) return sections
+        return sections.mapValues { (section, items) ->
+            items.filter { item ->
+                val index = "${section.path} ${item.name} ${item.hint} ${item.key.name}".lowercase()
+                words.all { it in index }
+            }
+        }.filterValues { it.isNotEmpty() }
     }
+}
 
-    private fun addDungeonMessage(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Mimic Message"), mimicMessageEnabled)
-                .setDefaultValue(false)
-                .setSaveConsumer { mimicMessageEnabled = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startStrField(Text.literal("Mimic Text"), mimicMessage)
-                .setDefaultValue("Mimic Killed!")
-                .setSaveConsumer { mimicMessage = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Score Messages"), scoreMessage, 0, 2)
-                .setDefaultValue(0)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "Off"
-                            1 -> "300"
-                            2 -> "270 and 300"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { scoreMessage = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Score Title"), scoreTitle, 0, 2)
-                .setDefaultValue(0)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "Off"
-                            1 -> "300"
-                            2 -> "270 and 300"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { scoreTitle = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startStrField(Text.literal("270 Message"), message270)
-                .setDefaultValue("270 Score")
-                .setSaveConsumer { message270 = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startStrField(Text.literal("300 Message"), message300)
-                .setDefaultValue("300 Score")
-                .setSaveConsumer { message300 = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("300 Time"), timeTo300)
-                .setDefaultValue(false)
-                .setTooltip(Text.literal("Shows time to reach 300 score"))
-                .setSaveConsumer { timeTo300 = it }
-                .build(),
-        )
-    }
-
-    private fun addDungeonMap(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Hide In Boss"), mapHideInBoss)
-                .setDefaultValue(false)
-                .setSaveConsumer { mapHideInBoss = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Player Names"), playerHeads, 0, 2)
-                .setDefaultValue(0)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "Off"
-                            1 -> "Holding Leap"
-                            2 -> "Always"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { playerHeads = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Name Scale"), playerNameScale)
-                .setDefaultValue(0.8f)
-                .setMin(0.1f)
-                .setMax(2.0f)
-                .setSaveConsumer { playerNameScale = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Head Scale"), playerHeadScale)
-                .setDefaultValue(1.0f)
-                .setMin(0.1f)
-                .setMax(2.0f)
-                .setSaveConsumer { playerHeadScale = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Room Names"), mapRoomNames, 0, 2)
-                .setDefaultValue(2)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "None"
-                            1 -> "Puzzles/Trap"
-                            2 -> "All"
-                            else -> "All"
-                        },
-                    )
-                }.setSaveConsumer { mapRoomNames = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Vanilla Marker"), mapVanillaMarker)
-                .setDefaultValue(false)
-                .setSaveConsumer { mapVanillaMarker = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Text Scale"), textScale)
-                .setDefaultValue(0.75f)
-                .setMin(0.1f)
-                .setMax(2.0f)
-                .setSaveConsumer { textScale = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Map Scale"), mapScale)
-                .setDefaultValue(1.25f)
-                .setMin(0.1f)
-                .setMax(4.0f)
-                .setSaveConsumer { mapScale = it }
-                .build(),
-        )
-    }
-
-    private fun addDungeonMapRender(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startAlphaColorField(Text.literal("Background Color"), mapBackground.rgb)
-                .setDefaultValue(Color(0, 0, 0, 100).rgb)
-                .setSaveConsumer { mapBackground = it.fromArgb() }
-                .build(),
-        )
-    }
-
-    private fun addDungeonP5(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Dragon Helper"), dragonHelper)
-                .setDefaultValue(false)
-                .setSaveConsumer { dragonHelper = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Split Manager"), splitManager)
-                .setDefaultValue(false)
-                .setSaveConsumer { splitManager = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntField(Text.literal("Easy Split Power"), easySplitPower)
-                .setDefaultValue(0)
-                .setSaveConsumer { easySplitPower = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Dragon Box"), dragonBox)
-                .setDefaultValue(false)
-                .setSaveConsumer { dragonBox = it }
-                .build(),
-        )
-    }
-
-    private fun addDungeonBlessing(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Blessing Display"), blessingDisplay)
-                .setDefaultValue(false)
-                .setSaveConsumer { blessingDisplay = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Display Power"), displayPower)
-                .setDefaultValue(true)
-                .setSaveConsumer { displayPower = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Display Time"), displayTime)
-                .setDefaultValue(true)
-                .setSaveConsumer { displayTime = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Display Stone"), displayStone)
-                .setDefaultValue(false)
-                .setSaveConsumer { displayStone = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Display Life"), displayLife)
-                .setDefaultValue(false)
-                .setSaveConsumer { displayLife = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Display Wisdom"), displayWisdom)
-                .setDefaultValue(false)
-                .setSaveConsumer { displayWisdom = it }
-                .build(),
-        )
-    }
-
-    private fun addDungeonColors(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        // Room colors
-        category.addEntry(
-            entryBuilder
-                .startColorField(Text.literal("Blood Room"), colorBlood.rgb)
-                .setDefaultValue(Color(255, 0, 0).rgb)
-                .setSaveConsumer { colorBlood = it.fromArgb() }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startColorField(Text.literal("Entrance Room"), colorEntrance.rgb)
-                .setDefaultValue(Color(20, 133, 0).rgb)
-                .setSaveConsumer { colorEntrance = it.fromArgb() }
-                .build(),
-        )
-    }
-
-    private fun addDungeonScore(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Score Display"), scoreTotalScore, 0, 2)
-                .setDefaultValue(2)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "Off"
-                            1 -> "On"
-                            2 -> "Separate"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { scoreTotalScore = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Minimized Text"), scoreMinimizedName)
-                .setDefaultValue(false)
-                .setSaveConsumer { scoreMinimizedName = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Assume Spirit"), scoreAssumeSpirit)
-                .setDefaultValue(true)
-                .setSaveConsumer { scoreAssumeSpirit = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Secrets"), scoreSecrets, 0, 2)
-                .setDefaultValue(1)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "Off"
-                            1 -> "Total"
-                            2 -> "Total and Missing"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { scoreSecrets = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Crypts"), scoreCrypts)
-                .setDefaultValue(false)
-                .setSaveConsumer { scoreCrypts = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Mimic"), scoreMimic)
-                .setDefaultValue(false)
-                .setSaveConsumer { scoreMimic = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Deaths"), scoreDeaths)
-                .setDefaultValue(false)
-                .setSaveConsumer { scoreDeaths = it }
-                .build(),
-        )
-    }
-
-    private fun addDungeonRunInfo(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Score"), runInformationScore)
-                .setDefaultValue(true)
-                .setSaveConsumer { runInformationScore = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Secrets"), runInformationSecrets, 0, 2)
-                .setDefaultValue(1)
-                .setTextGetter { v ->
-                    Text.literal(
-                        when (v) {
-                            0 -> "Off"
-                            1 -> "Total"
-                            2 -> "Total and Missing"
-                            else -> "Off"
-                        },
-                    )
-                }.setSaveConsumer { runInformationSecrets = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Crypts"), runInformationCrypts)
-                .setDefaultValue(true)
-                .setSaveConsumer { runInformationCrypts = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Mimic"), runInformationMimic)
-                .setDefaultValue(true)
-                .setSaveConsumer { runInformationMimic = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Deaths"), runInformationDeaths)
-                .setDefaultValue(true)
-                .setSaveConsumer { runInformationDeaths = it }
-                .build(),
-        )
-    }
-
-    private fun addCombat(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("RagAxe Tracker"), ragAxe)
-                .setDefaultValue(false)
-                .setSaveConsumer { ragAxe = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("RagAxe Announcer"), ragAxeAnnouncer)
-                .setDefaultValue(false)
-                .setSaveConsumer { ragAxeAnnouncer = it }
-                .build(),
-        )
-    }
-
-    private fun addQOL(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Autofisher Enabled"), autofisher)
-                .setDefaultValue(false)
-                .setTooltip(Text.literal("Automatically reels in and re-casts the fishing rod"))
-                .setSaveConsumer { autofisher = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(
-                    Text.literal("Ticks Between Reel & Recast"),
-                    autofisherTickBetweenFish,
-                    0,
-                    200,
-                ).setDefaultValue(20)
-                .setTextGetter { v -> Text.literal("$v ticks") }
-                .setTooltip(Text.literal("Ticks to wait after reeling in (收杆) before casting the rod again (放杆)"))
-                .setSaveConsumer { autofisherTickBetweenFish = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startIntSlider(Text.literal("Bite Reel-In Delay"), autofisherPullBackTick, 0, 100)
-                .setDefaultValue(20)
-                .setTextGetter { v -> Text.literal("$v ticks") }
-                .setTooltip(Text.literal("Ticks to wait after a bite is detected before reeling in"))
-                .setSaveConsumer { autofisherPullBackTick = it }
-                .build(),
-        )
-    }
-
-    private fun addOtherFeatures(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startStrField(Text.literal("API Key"), apiKey)
-                .setDefaultValue("")
-                .setSaveConsumer { apiKey = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Team Info"), teamInfo)
-                .setDefaultValue(false)
-                .setSaveConsumer { teamInfo = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Door Outline Width"), witherDoorOutlineWidth)
-                .setDefaultValue(3.0f)
-                .setMin(1.0f)
-                .setMax(10.0f)
-                .setSaveConsumer { witherDoorOutlineWidth = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Door Outline Opacity"), witherDoorOutline)
-                .setDefaultValue(1.0f)
-                .setMin(0.0f)
-                .setMax(1.0f)
-                .setSaveConsumer { witherDoorOutline = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startFloatField(Text.literal("Door Fill Opacity"), witherDoorFill)
-                .setDefaultValue(0.25f)
-                .setMin(0.0f)
-                .setMax(1.0f)
-                .setSaveConsumer { witherDoorFill = it }
-                .build(),
-        )
-    }
-
-    private fun addDebug(
-        entryBuilder: ConfigEntryBuilder,
-        category: ConfigCategory,
-    ) {
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Developer Mode"), developerMode)
-                .setDefaultValue(false)
-                .setSaveConsumer { developerMode = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Force Skyblock"), forceSkyblock)
-                .setDefaultValue(false)
-                .setSaveConsumer { forceSkyblock = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Paul Bonus"), paulBonus)
-                .setDefaultValue(false)
-                .setSaveConsumer { paulBonus = it }
-                .build(),
-        )
-        category.addEntry(
-            entryBuilder
-                .startBooleanToggle(Text.literal("Beta Rendering"), renderBeta)
-                .setDefaultValue(false)
-                .setSaveConsumer { renderBeta = it }
-                .build(),
-        )
-    }
+class ConfigDraft(private val original: Settings) {
+    val values = Settings().also { copy -> ConfigMenu.all.forEach { it.copy(original, copy) } }
+    val changed get() = ConfigMenu.all.any { it.changed(original, values) }
+    fun apply() = ConfigMenu.all.forEach { it.copy(values, original) }
 }

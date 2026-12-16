@@ -1,59 +1,53 @@
 package mageaddons.features.dungeon
 
 import mageaddons.config.Config
-import mageaddons.features.dungeon.Dungeon.Info
-import mageaddons.utils.Location
-import mageaddons.utils.Utils.equalsOneOf
-import net.minecraft.block.Blocks
-import net.minecraft.client.MinecraftClient
+import mageaddons.core.map.RoomType
+import mageaddons.mc
+import mageaddons.utils.MapUtils.world
+import mageaddons.utils.Utils.sendClientMessage
+import net.minecraft.world.level.block.entity.TrappedChestBlockEntity
 
 object MimicDetector {
-    private var checkedBlocks = mutableSetOf<Pair<Int, Int>>()
+    var roomName: String? = null
+        private set
+    var killed = false
+        private set
+    private val announcement = Regex("""(?i)^(?:the )?mimic (?:killed|dead|defeated|has been killed)\b""")
 
-    /**
-     * Attempts to find a mimic room by checking trapped chest locations.
-     * Returns the room name if found.
-     */
-    fun findMimic(): String? {
-        if (!Location.inDungeons) return null
-        val world = MinecraftClient.getInstance().world ?: return null
-
-        // Check each room for trapped chests
-        Info.uniqueRooms.forEach { room ->
-            if (room.type != mageaddons.core.map.RoomType.NORMAL) return@forEach
-
-            room.tiles.forEach { (gx, gz) ->
-                val worldX = DungeonScan.startX + gx * (DungeonScan.roomSize / 2)
-                val worldZ = DungeonScan.startZ + gz * (DungeonScan.roomSize / 2)
-
-                // Scan a small area in the room center for trapped chest
-                for (dx in 0..DungeonScan.roomSize / 2 step 4) {
-                    for (dz in 0..DungeonScan.roomSize / 2 step 4) {
-                        val pos = net.minecraft.util.math.BlockPos(worldX + dx, 70, worldZ + dz)
-                        val block = world.getBlockState(pos)
-                        if (block.block == Blocks.TRAPPED_CHEST) {
-                            return room.name
-                        }
+    fun scan() {
+        if (roomName != null) return
+        val level = mc.level ?: return
+        for (room in Dungeon.rooms) {
+            if (!room.room.data.identified || room.type != RoomType.NORMAL) continue
+            var traps = 0
+            for ((gx, gz) in room.tiles) {
+                val x = world(gx)
+                val z = world(gz)
+                for (cx in (x - 15 shr 4)..(x + 15 shr 4)) for (cz in (z - 15 shr 4)..(z + 15 shr 4)) {
+                    if (!level.hasChunk(cx, cz)) continue
+                    traps += level.getChunk(cx, cz).blockEntities.count { (pos, entity) ->
+                        entity is TrappedChestBlockEntity && pos.x in x-15..x+15 && pos.z in z-15..z+15
                     }
                 }
             }
+            if (traps > room.room.data.trappedChests) {
+                roomName = room.name
+                room.hasMimic = true
+                if (Config.scanChatInfo) sendClientMessage("Possible mimic · ${room.name}")
+                return
+            }
         }
-
-        return null
     }
 
-    /**
-     * Checks if a mimic (usually disguised as a baby zombie on F6/M6) was killed.
-     */
-    fun checkMimicDead() {
-        if (!Location.dungeonFloor.equalsOneOf(6, 7)) return
-        if (Info.mimicFound) return
-
-        // Mimic detection on F6/F7 relies on chat messages or entity tracking
-        // In the full implementation, this uses entity death events
+    fun onMessage(text: String) {
+        if (!killed && announcement.containsMatchIn(text)) {
+            killed = true
+            if (Config.mimicMessageEnabled) sendClientMessage(Config.mimicMessage)
+        }
     }
 
     fun reset() {
-        checkedBlocks.clear()
+        roomName = null
+        killed = false
     }
 }

@@ -1,105 +1,78 @@
 package mageaddons.features.dungeon
 
 import mageaddons.config.Config
-import mageaddons.features.dungeon.Dungeon.Info
+import mageaddons.mc
 import mageaddons.utils.Location
+import mageaddons.utils.Utils.sendClientMessage
+import net.minecraft.network.chat.Component
+import kotlin.math.roundToInt
 
 object ScoreCalculation {
-    var paul = false
-    private var lastScore = 0
-    private var reached300 = false
-    private var reached270 = false
-    private var score300Time = 0L
+    private var notified = 0
+    private val run get() = RunInformation
 
-    fun updateScore() {
-        if (!Location.inDungeons) return
-
-        // Calculate score based on secrets, crypts, puzzles, mimic, and time
-        val secrets = Info.secretCount
-        val crypts = Info.cryptCount
-        val completedPuzzles = Info.puzzles.count { it.value }
-
-        // Skill score (simplified)
-        var skillScore = secrets.coerceAtMost(getSecretTarget())
-
-        // Explore score
-        var exploreScore = completedPuzzles * 10 + crypts * 2
-
-        // Bonus scores
-        if (Info.mimicFound) exploreScore += 2
-        if (paul) exploreScore += 10
-
-        val totalScore = (skillScore + exploreScore).coerceAtMost(300)
-
-        if (totalScore > lastScore) {
-            lastScore = totalScore
-
-            // Check score thresholds
-            if (totalScore >= 300 && !reached300) {
-                reached300 = true
-                score300Time = System.currentTimeMillis() - Info.startTime
-                handleScoreThreshold(300)
-            }
-            if (totalScore >= 270 && !reached270) {
-                reached270 = true
-                handleScoreThreshold(270)
-            }
-        }
+    // Only estimate if the server did not supply a score. Assumes full speed points.
+    fun estimate(): Int? {
+        val clear = run.cleared ?: return null
+        val found = run.secretPercent ?: run.totalSecrets?.takeIf { it > 0 }?.let {
+            (run.secrets ?: return null) * 100.0 / it
+        } ?: return null
+        val target = if (Location.masterMode) 100 else
+            listOf(30, 30, 40, 50, 60, 70, 85, 100).getOrElse(Location.dungeonFloor) { 100 }
+        val deathCost = run.deaths * 2 - if (Config.scoreAssumeSpirit && run.deaths > 0) 1 else 0
+        val skill = (20 + clear * 80 / 100 - 10 * run.missingPuzzles - deathCost).coerceAtLeast(20)
+        val exploration = clear * 60 / 100 + (40 * found / target).toInt().coerceIn(0, 40)
+        return 100 + skill + exploration + run.crypts.coerceAtMost(5) +
+            (if (MimicDetector.killed) 2 else 0) + (if (Config.paulBonus) 10 else 0)
     }
 
-    private fun getSecretTarget(): Int {
-        // Returns the secret target for S+ based on floor
-        return when (Location.dungeonFloor) {
-            1 -> 30
-            2 -> 40
-            3 -> 50
-            4 -> 60
-            5 -> 70
-            6 -> 80
-            7 -> 90
-            else -> 80
-        }
-    }
-
-    fun getSecretPercent(): Double {
-        return when (Location.dungeonFloor) {
-            1 -> 0.30
-            2 -> 0.40
-            3 -> 0.50
-            4 -> 0.60
-            5 -> 0.70
-            6 -> 0.85
-            7 -> 0.85
-            else -> 0.80
-        }
-    }
-
-    fun getScoreDisplay(): String {
-        return "§bS+ §f(last: $lastScore/300)"
-    }
-
-    private fun handleScoreThreshold(score: Int) {
-        if (Config.scoreMessage == 0) return
-        if (Config.scoreMessage == 1 && score == 270) return
-
-        val message = when (score) {
-            300 -> Config.message300
-            270 -> Config.message270
+    fun update() {
+        val score = run.score ?: return // Never alert on estimated values.
+        val threshold = when {
+            score >= 300 -> 300
+            score >= 270 -> 270
             else -> return
         }
-
-        // Send party message
-        mageaddons.utils.Utils.sendClientMessage("/pc $message")
-
-        // Show title if enabled
-        if (Config.scoreTitle > 0) {
-            if (Config.scoreTitle == 1 && score == 270) return
-            val title = if (Config.timeTo300 && score == 300 && score300Time > 0) {
-                "§6$message §7(${score300Time / 1000}s)"
-            } else {
-                "§6$message"
-            }
-            mageaddons.utils.Utils.sendClientMessage("/title @p title {\"text\":\"$title\"}")
+        if (threshold <= notified) return
+        notified = threshold
+        val message = if (threshold == 300) Config.message300 else Config.message270
+        fun accepts(setting: Int) = setting == 2 || (setting == 1 && threshold == 300)
+        if (accepts(Config.scoreMessage)) sendClientMessage(message)
+        if (accepts(Config.scoreTitle)) {
+            val elapsed = if (Config.timeTo300 && threshold == 300 && Dungeon.startTime > 0)
+                " (${(System.currentTimeMillis() - Dungeon.startTime) / 1000}s)" else ""
+            mc.gui.hud.setTitle(Component.literal("§6$message$elapsed"))
         }
     }
+
+    fun lines(standalone: Boolean): List<String> = buildList {
+        val short = standalone && Config.scoreMinimizedName
+        val score = run.score?.toString() ?: estimate()?.let { "~$it" } ?: "–"
+        if (if (standalone) Config.scoreTotalScore > 0 else Config.runInformationScore) {
+            add(if (short) "§b$score" else "Score §b$score")
+        }
+        val details = mutableListOf<String>()
+        val mode = if (standalone) Config.scoreSecrets else Config.runInformationSecrets
+        if (mode > 0) {
+            val found = run.secrets
+            val total = run.totalSecrets ?: run.secretPercent?.takeIf { it > 0 && found != null }?.let {
+                ((found ?: 0) * 100 / it).roundToInt()
+            }
+            val missing = if (mode == 2 && found != null && total != null) " (${(total - found).coerceAtLeast(0)} left)" else ""
+            val progress = if (found != null) "$found/${total ?: "?"}" else run.secretPercent?.let { "$it%" } ?: "–"
+            details += (if (short) "S " else "Secrets ") + progress + missing
+        }
+        if (if (standalone) Config.scoreCrypts else Config.runInformationCrypts)
+            details += (if (short) "C " else "Crypts ") + run.crypts
+        if (if (standalone) Config.scoreMimic else Config.runInformationMimic)
+            details += (if (short) "M " else "Mimic ") + if (MimicDetector.killed) "✓" else "?"
+        if (if (standalone) Config.scoreDeaths else Config.runInformationDeaths)
+            details += (if (short) "D " else "Deaths ") + run.deaths
+        if (standalone && Config.scoreTotalScore == 1 && isNotEmpty() && details.isNotEmpty()) {
+            this[0] = first() + " §f" + details.removeAt(0)
+        }
+        addAll(details.chunked(2).map { it.joinToString(" · ") })
+    }
+
+    fun reset() { notified = 0 }
 }

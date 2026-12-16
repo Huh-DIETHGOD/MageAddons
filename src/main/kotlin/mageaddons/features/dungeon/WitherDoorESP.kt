@@ -3,44 +3,27 @@ package mageaddons.features.dungeon
 import mageaddons.config.Config
 import mageaddons.core.map.Door
 import mageaddons.core.map.DoorType
-import mageaddons.features.dungeon.Dungeon.Info
-import mageaddons.utils.Color
-import mageaddons.utils.Location
+import mageaddons.mc
+import mageaddons.utils.MapUtils.world
 import mageaddons.utils.RenderUtils
-import net.minecraft.client.MinecraftClient
-import net.minecraft.util.math.Box
+import net.minecraft.world.phys.AABB
 
 object WitherDoorESP {
-    private val mc: MinecraftClient get() = MinecraftClient.getInstance()
-
-    fun renderWorld() {
-        if (!Location.inDungeons) return
+    fun draw() {
         if (Config.witherDoorESP == 0) return
-
-        val renderer = mc.worldRenderer
-        if (renderer == null) return
-
-        val camera = mc.gameRenderer?.camera ?: return
-
-        Info.dungeonList.forEach { tile ->
-            if (tile !is Door || tile.type != DoorType.WITHER || tile.opened) return@forEach
-
-            // Convert grid position to world coordinates
-            val worldX = DungeonScan.startX + tile.x * (DungeonScan.roomSize / 2)
-            val worldZ = DungeonScan.startZ + tile.z * (DungeonScan.roomSize / 2)
-
-            // Determine key color
-            val outlineColor = if (Info.keys > 0) Config.witherDoorKeyColor else Config.witherDoorNoKeyColor
-            val fillColor = outlineColor.withAlpha(Config.witherDoorFill)
-
-            val box = Box(
-                (worldX - 0.5).toDouble(), 68.0,
-                (worldZ - 0.5).toDouble(),
-                (worldX + 0.5).toDouble(), 73.0,
-                (worldZ + 0.5).toDouble()
-            )
-
-            RenderUtils.draw3DBox(box, fillColor, outlineColor, Config.witherDoorFill)
+        val player = mc.player ?: return
+        val doors = Dungeon.tiles.filterIsInstance<Door>().filter { it.type == DoorType.WITHER && !it.opened }
+        val nearest = if (Config.witherDoorESP == 1) doors.minByOrNull {
+            player.distanceToSqr(world(it.x) + 0.5, 70.0, world(it.z) + 0.5)
+        } else null
+        for (door in doors) {
+            if (nearest != null && door != nearest) continue
+            val x = world(door.x) + 0.5
+            val z = world(door.z) + 0.5
+            val dx = if (door.x % 2 == 0) 1.55 else 0.55
+            val dz = if (door.z % 2 == 0) 1.55 else 0.55
+            val color = if (Dungeon.keys > 0) Config.witherDoorKeyColor else Config.witherDoorNoKeyColor
+            RenderUtils.box(AABB(x - dx, 68.0, z - dz, x + dx, 73.0, z + dz), color)
         }
     }
 }
