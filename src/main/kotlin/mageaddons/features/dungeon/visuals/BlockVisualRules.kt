@@ -1,13 +1,13 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.visuals
 
 import com.mojang.brigadier.StringReader
-import mageaddons.utils.impl.Floor
+import java.util.IdentityHashMap
+import mageaddons.core.Floor
 import net.minecraft.commands.arguments.blocks.BlockStateParser
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.block.RenderShape
 import net.minecraft.world.level.block.state.BlockState
-import java.util.IdentityHashMap
 
 /** Resolve IDs and state properties on the client thread, never in mesh workers. */
 internal class BlockVisualRules(text: String) {

@@ -1,0 +1,72 @@
+package mageaddons.client
+
+import com.mojang.blaze3d.platform.InputConstants
+import mageaddons.config.Config
+import mageaddons.config.Section
+import mageaddons.config.createConfigScreen
+import mageaddons.features.dungeon.Dungeon
+import mageaddons.features.dungeon.map.DungeonScan
+import mageaddons.features.fishing.Autofisher
+import mageaddons.utils.Location
+import mageaddons.utils.Utils.sendClientMessage
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.minecraft.client.KeyMapping
+import net.minecraft.resources.Identifier
+
+/** Fixed Minecraft bindings and local /ma commands share one deferred screen request. */
+internal object ClientControls {
+    private var openSettings: Section? = null
+
+    fun register() {
+        val category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("mageaddons", "main"))
+        fun key(id: String) = KeyMappingHelper.registerKeyMapping(
+            KeyMapping("key.mageaddons.$id", InputConstants.UNKNOWN.value, category)
+        )
+        val configKey = key("config")
+        val fishingKey = key("autofisher")
+        ClientTickEvents.END_CLIENT_TICK.register { client ->
+            if (client.level == null || client.player == null) return@register
+            while (configKey.consumeClick()) openSettings = Section.GENERAL
+            while (fishingKey.consumeClick()) Autofisher.toggle()
+            // Chat closes its own screen after running a command. Open ours on the next tick.
+            openSettings?.let { section ->
+                openSettings = null
+                client.gui.setScreen(Config.createConfigScreen(null, section))
+            }
+        }
+        registerCommands()
+    }
+
+    private fun registerCommands() {
+        ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+            for (name in listOf("ma", "mageaddons")) {
+                val root = literal(name).executes { openSettings = Section.GENERAL; 1 }
+                fun subcommand(id: String, run: () -> Unit) {
+                    root.then(literal(id).executes { run(); 1 })
+                }
+                subcommand("config") { openSettings = Section.GENERAL }
+                subcommand("blessings") { openSettings = Section.BLESSING }
+                subcommand("subtitles") { openSettings = Section.SUBTITLES }
+                subcommand("hotkeys") { openSettings = Section.HOTKEYS }
+                subcommand("help") {
+                    sendClientMessage("/ma config, /ma blessings, /ma subtitles, /ma hotkeys, /ma scan, /ma status, /ma af")
+                }
+                subcommand("status") { sendClientMessage(Dungeon.status()) }
+                subcommand("scan") {
+                    if (Location.inDungeons) DungeonScan.scan(manual = true)
+                    else sendClientMessage("§eEnter The Catacombs before scanning.")
+                }
+                subcommand("af") { Autofisher.toggle() }
+                subcommand("autofisher") { Autofisher.toggle() }
+                dispatcher.register(root)
+            }
+        }
+    }
+
+    fun reset() {
+        openSettings = null
+    }
+}

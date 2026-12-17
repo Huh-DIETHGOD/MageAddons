@@ -1,10 +1,10 @@
 package mageaddons
 
-import mageaddons.features.dungeon.BlockVisualScript
+import kotlin.test.*
+import mageaddons.core.Floor
+import mageaddons.features.dungeon.visuals.BlockVisualScript
 import mageaddons.utils.Location
 import mageaddons.utils.Sidebar
-import mageaddons.utils.impl.Floor
-import kotlin.test.*
 
 class BlockVisualTest {
     @Test

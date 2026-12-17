@@ -1,4 +1,4 @@
-package mageaddons.utils.impl
+package mageaddons.core
 
 enum class Floor(val displayName: String, val id: Int) {
     ENTRANCE("E", 0),

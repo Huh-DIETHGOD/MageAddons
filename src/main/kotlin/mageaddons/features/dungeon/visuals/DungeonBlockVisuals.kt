@@ -1,14 +1,14 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.visuals
 
-import mageaddons.config.Config
-import mageaddons.logger
-import mageaddons.mc
-import mageaddons.utils.impl.Floor
-import net.fabricmc.loader.api.FabricLoader
-import net.minecraft.client.multiplayer.ClientLevel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardOpenOption.CREATE_NEW
+import mageaddons.config.Config
+import mageaddons.core.Floor
+import mageaddons.logger
+import mageaddons.mc
+import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.client.multiplayer.ClientLevel
 
 /** All lifecycle methods are client-thread only. Chunk compilation only sees a published snapshot. */
 object DungeonBlockVisuals {

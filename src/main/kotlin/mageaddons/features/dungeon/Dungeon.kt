@@ -2,12 +2,17 @@ package mageaddons.features.dungeon
 
 import mageaddons.config.Config
 import mageaddons.core.DungeonPlayer
+import mageaddons.core.Floor
 import mageaddons.core.map.*
 import mageaddons.features.combat.RagAxe
+import mageaddons.features.dungeon.blessings.BlessingDisplay
+import mageaddons.features.dungeon.map.DungeonScan
+import mageaddons.features.dungeon.map.MapUpdate
+import mageaddons.features.dungeon.subtitles.ChatSubtitles
+import mageaddons.features.dungeon.visuals.DungeonBlockVisuals
 import mageaddons.mc
 import mageaddons.utils.*
 import mageaddons.utils.Utils.clean
-import mageaddons.utils.impl.Floor
 
 object Dungeon {
     val tiles = Array<Tile>(121) { Unknown(it % 11, it / 11) }
@@ -27,8 +32,10 @@ object Dungeon {
         val sidebar = Scoreboard.read()
         val tab = TabList.entries()
         val detected = Location.detect(mc.currentServer?.ip, sidebar, tab)
-        // Visual substitutions must never inherit the HUD demo floor or its exit grace period.
+        // Only the map and statistics tolerate a briefly missing floor. Subtitles and terrain
+        // follow live evidence even while the HUD is showing its F7 demo or the previous floor.
         DungeonBlockVisuals.observe(detected)
+        ChatSubtitles.observe(detected)
         val floor = if (Config.forceSkyblock) Floor.F7 else detected
         if (floor == null && Location.inDungeons && ++missed < 4) return
         missed = 0

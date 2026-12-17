@@ -1,9 +1,11 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.map
 
+import kotlin.math.roundToInt
 import mageaddons.config.Config
-import mageaddons.config.MageConfigScreen
+import mageaddons.core.DungeonClass
 import mageaddons.core.map.*
-import mageaddons.features.combat.RagAxe
+import mageaddons.features.dungeon.Dungeon
+import mageaddons.features.dungeon.ScoreCalculation
 import mageaddons.mc
 import mageaddons.utils.Color
 import mageaddons.utils.Location
@@ -11,11 +13,9 @@ import mageaddons.utils.MapUtils
 import mageaddons.utils.RenderUtils.at
 import mageaddons.utils.RenderUtils.label
 import mageaddons.utils.RenderUtils.lines
-import mageaddons.utils.impl.DungeonClass
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.GuiPipeline
 import net.minecraft.resources.Identifier
-import kotlin.math.roundToInt
 
 object MapRender {
     private const val STEP = 10
@@ -47,11 +47,6 @@ object MapRender {
                 if (Config.mapShowRunInformation) lines(ScoreCalculation.lines(false), 0, SIZE + 5, 0.7f)
             }
         }
-        if (Config.scoreElementEnabled && !(Config.scoreHideInBoss && Location.inBoss)) {
-            lines(ScoreCalculation.lines(true), Config.scoreX, Config.scoreY, Config.scoreScale)
-        }
-        if (Config.blessingDisplay && mc.gui.screen() !is MageConfigScreen) BlessingDisplay.render(this)
-        if (Config.ragAxe) lines(RagAxe.active(), guiWidth() / 2 + 12, guiHeight() / 2 + 10, 0.8f)
     }
 
     private fun GuiGraphicsExtractor.drawTiles() {

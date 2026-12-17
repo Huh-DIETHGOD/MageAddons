@@ -1,4 +1,4 @@
-package mageaddons.utils.impl
+package mageaddons.core
 
 enum class DungeonClass(val displayName: String) {
     EMPTY(""),

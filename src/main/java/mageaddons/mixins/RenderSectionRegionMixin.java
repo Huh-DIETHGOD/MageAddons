@@ -1,8 +1,8 @@
 package mageaddons.mixins;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import mageaddons.features.dungeon.DungeonBlockVisuals;
-import mageaddons.features.dungeon.VisualSnapshot;
+import mageaddons.features.dungeon.visuals.DungeonBlockVisuals;
+import mageaddons.features.dungeon.visuals.VisualSnapshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.core.BlockPos;

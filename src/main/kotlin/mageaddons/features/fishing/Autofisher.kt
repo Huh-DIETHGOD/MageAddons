@@ -1,4 +1,4 @@
-package mageaddons.features.QOL
+package mageaddons.features.fishing
 
 import mageaddons.config.Config
 import mageaddons.mc

@@ -1,8 +1,9 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.map
 
 import mageaddons.config.Config
 import mageaddons.core.RoomData
 import mageaddons.core.map.*
+import mageaddons.features.dungeon.Dungeon
 import mageaddons.mc
 import mageaddons.utils.MapUtils
 import mageaddons.utils.RoomDataLoader

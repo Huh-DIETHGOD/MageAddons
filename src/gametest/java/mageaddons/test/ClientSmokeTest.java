@@ -1,9 +1,9 @@
 package mageaddons.test;
 
 import mageaddons.config.SettingsKt;
-import mageaddons.features.dungeon.BlessingDisplay;
+import mageaddons.features.dungeon.blessings.BlessingDisplay;
 import mageaddons.features.dungeon.Dungeon;
-import mageaddons.features.dungeon.MapUpdate;
+import mageaddons.features.dungeon.map.MapUpdate;
 import mageaddons.features.dungeon.RunInformation;
 import mageaddons.utils.MapLayout;
 import java.util.List;
@@ -195,6 +195,8 @@ public class ClientSmokeTest implements FabricClientGameTest {
                     throw new AssertionError("Cancel must discard the changed toggle");
             });
             BlockVisualSmokeTest.run(context);
+            SubtitleSmokeTest.run(context);
+            HotkeySmokeTest.run(context);
         }
         context.waitForScreen(TitleScreen.class);
         context.runOnClient(client -> {

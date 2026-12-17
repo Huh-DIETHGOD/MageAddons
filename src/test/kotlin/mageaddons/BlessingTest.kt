@@ -1,12 +1,14 @@
 package mageaddons
 
-import mageaddons.config.*
-import mageaddons.features.dungeon.*
-import mageaddons.utils.impl.Blessing.*
-import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.*
+import mageaddons.config.*
+import mageaddons.core.Blessing.*
+import mageaddons.features.dungeon.blessings.BlessingDisplay
+import mageaddons.features.dungeon.blessings.BlessingEffects
+import mageaddons.features.dungeon.blessings.DungeonStat
+import org.junit.jupiter.api.io.TempDir
 
 class BlessingTest {
     @AfterTest
@@ -112,7 +114,7 @@ class BlessingTest {
     @Test
     fun legacyMenuCoversEverySettingExactlyOnce() {
         assertEquals(Section.entries.toList(), ConfigMenu.sections.keys.toList())
-        assertEquals(10, Section.entries.count { it.dungeon })
+        assertEquals(11, Section.entries.count { it.dungeon })
         val keys = ConfigMenu.all.map { it.key.name }
         val saved = Settings::class.java.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
         assertEquals(saved.map { it.name }.sorted(), keys.sorted())

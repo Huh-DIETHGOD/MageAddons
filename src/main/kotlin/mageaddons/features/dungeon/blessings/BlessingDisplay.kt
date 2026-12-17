@@ -1,20 +1,20 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.blessings
 
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.ceil
 import mageaddons.config.Config
 import mageaddons.config.Settings
+import mageaddons.core.Blessing
 import mageaddons.mc
 import mageaddons.utils.Color
 import mageaddons.utils.Location
 import mageaddons.utils.RenderUtils.at
 import mageaddons.utils.Utils.clean
 import mageaddons.utils.Utils.romanToInt
-import mageaddons.utils.impl.Blessing
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
-import java.text.Normalizer
-import java.util.Locale
-import kotlin.math.ceil
 
 object BlessingDisplay {
     private val pattern = Regex(

@@ -1,4 +1,4 @@
-package mageaddons.features.QOL
+package mageaddons.features.fishing
 
 import mageaddons.mc
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper

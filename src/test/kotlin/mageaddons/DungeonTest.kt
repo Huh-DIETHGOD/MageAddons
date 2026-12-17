@@ -1,15 +1,18 @@
 package mageaddons
 
-import mageaddons.config.Config
-import mageaddons.config.Settings
-import mageaddons.core.map.*
-import mageaddons.features.dungeon.*
-import mageaddons.utils.*
-import mageaddons.utils.impl.Blessing
-import mageaddons.utils.impl.Floor
-import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.*
+import mageaddons.config.Config
+import mageaddons.config.Settings
+import mageaddons.core.Blessing
+import mageaddons.core.Floor
+import mageaddons.core.map.*
+import mageaddons.features.dungeon.*
+import mageaddons.features.dungeon.blessings.BlessingDisplay
+import mageaddons.features.dungeon.map.MapUpdate
+import mageaddons.features.dungeon.map.RoomFingerprint
+import mageaddons.utils.*
+import org.junit.jupiter.api.io.TempDir
 
 class DungeonTest {
     @AfterTest

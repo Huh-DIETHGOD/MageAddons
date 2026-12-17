@@ -1,8 +1,8 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.blessings
 
 import mageaddons.config.Settings
-import mageaddons.utils.impl.Blessing
-import mageaddons.utils.impl.Blessing.*
+import mageaddons.core.Blessing
+import mageaddons.core.Blessing.*
 
 enum class DungeonStat(val label: String) {
     STRENGTH("Strength"), CRIT("Crit damage"), HEALTH("Health"), REGEN("Health regen"),

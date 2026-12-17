@@ -1,6 +1,6 @@
 package mageaddons.utils
 
-import mageaddons.utils.impl.Floor
+import mageaddons.core.Floor
 
 object Location {
     private val catacombs = Regex(
@@ -19,9 +19,13 @@ object Location {
     var inBoss = false
         private set
 
+    fun isHypixel(server: String?): Boolean {
+        val host = server?.substringBefore(':')?.trimEnd('.')?.lowercase() ?: return false
+        return host == "hypixel.net" || host.endsWith(".hypixel.net")
+    }
+
     fun detect(server: String?, sidebar: Sidebar, tab: List<String>): Floor? {
-        val host = server?.substringBefore(':')?.trimEnd('.')?.lowercase() ?: return null
-        if (host != "hypixel.net" && !host.endsWith(".hypixel.net")) return null
+        if (!isHypixel(server)) return null
         if (!sidebar.skyBlock && tab.none { it.startsWith("Dungeon:", true) }) return null
         // The queue heading and its selected floor can be separate rows. Never infer
         // the active floor from party finder, a previous run or conflicting widgets.

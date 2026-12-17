@@ -1,13 +1,15 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.map
 
+import mageaddons.core.DungeonClass
 import mageaddons.core.DungeonPlayer
 import mageaddons.core.RoomData
 import mageaddons.core.map.*
+import mageaddons.features.dungeon.Dungeon
+import mageaddons.features.dungeon.MimicDetector
 import mageaddons.mc
 import mageaddons.utils.Location
 import mageaddons.utils.MapLayout
 import mageaddons.utils.MapUtils
-import mageaddons.utils.impl.DungeonClass
 
 object MapUpdate {
     private var layout: MapLayout? = null

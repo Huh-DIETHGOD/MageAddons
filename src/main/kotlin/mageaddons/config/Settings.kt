@@ -1,19 +1,15 @@
 package mageaddons.config
 
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonObject
-import mageaddons.logger
-import mageaddons.utils.Color
-import net.fabricmc.loader.api.FabricLoader
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import mageaddons.features.dungeon.subtitles.SubtitleRule
+import mageaddons.features.hotkeys.HotkeyRule
+import mageaddons.utils.Color
 
 var Config = Settings()
     private set
 
 class Settings {
-    // ===== Dungeon General =====
+    // Dungeon General
     var mapEnabled = true
     var autoScan = true
     var scanChatInfo = true
@@ -25,7 +21,7 @@ class Settings {
     var mapY = 10
     var mapScale = 1.25f
 
-    // ===== Dungeon Message =====
+    // Dungeon Message
     var mimicMessageEnabled = false
     var mimicMessage = "Mimic Killed!"
     var scoreMessage = 0
@@ -34,7 +30,7 @@ class Settings {
     var message300 = "300 Score"
     var timeTo300 = false
 
-    // ===== Dungeon Map =====
+    // Dungeon Map
     var mapHideInBoss = false
     var playerHeads = 0
     var scoreHideInBoss = false
@@ -44,7 +40,7 @@ class Settings {
     var mapVanillaMarker = false
     var textScale = 0.75f
 
-    // ===== Dungeon Map Render =====
+    // Dungeon Map Render
     var mapBackground = Color(0, 0, 0, 100)
     var mapBorder = Color(0, 0, 0, 255)
     var mapBorderWidth = 3f
@@ -54,11 +50,11 @@ class Settings {
     var mapRoomSecrets = 0
     var mapCheckmark = 1
 
-    // ===== Dungeon P5 =====
+    // Dungeon P5
     var dragonHelper = false
     var dragonBox = false
 
-    // ===== Dungeon Blessing =====
+    // Dungeon Blessing
     var blessingDisplay = false
     var blessingStats = 1
     var blessingRoman = false
@@ -82,7 +78,7 @@ class Settings {
     var blessingY = 10
     var blessingScale = 1.0f
 
-    // ===== Dungeon Color =====
+    // Dungeon Color
     var colorBloodDoor = Color(231, 0, 0)
     var colorEntranceDoor = Color(20, 133, 0)
     var colorRoomDoor = Color(92, 52, 14)
@@ -106,7 +102,7 @@ class Settings {
     var witherDoorNoKeyColor = Color(255, 0, 0)
     var witherDoorKeyColor = Color(0, 255, 0)
 
-    // ===== Dungeon Score =====
+    // Dungeon Score
     var scoreX = 10
     var scoreY = 210
     var scoreScale = 1.0f
@@ -118,64 +114,48 @@ class Settings {
     var scoreMimic = false
     var scoreDeaths = false
 
-    // ===== Dungeon Run Information =====
+    // Dungeon Run Information
     var runInformationScore = true
     var runInformationSecrets = 1
     var runInformationCrypts = true
     var runInformationMimic = true
     var runInformationDeaths = true
 
-    // ===== Dungeon Block Visuals =====
+    // Dungeon Block Visuals
     var dungeonBlockVisuals = false
 
-    // ===== Other Features =====
+    // Dungeon Chat Subtitles
+    var chatSubtitles = false
+    var subtitleRules: List<SubtitleRule> = emptyList()
+
+    // Other Features
     var witherDoorOutlineWidth = 3f
     var teamInfo = false
     var witherDoorOutline = 1.0f
     var witherDoorFill = 0.25f
 
-    // ===== Combat RagAxe =====
+    // Combat RagAxe
     var ragAxe = false
     var ragAxeAnnouncer = false
 
-    // ==== QOL Autofisher ====
+    // Off by default, including for legacy configs with no command bindings.
+    var hotkeysEnabled = false
+    var hotkeys: List<HotkeyRule> = HotkeyRule.presets()
+
+    // Fishing is session-only. Keep the timing preferences across worlds.
     @Transient var autofisher = false
     var autofisherTickBetweenFish = 20
     var autofisherPullBackTick = 20
 
-    // ===== Debug =====
+    // Debug
     @Transient var forceSkyblock = false
     var paulBonus = false
 
     companion object {
-        private val gson = GsonBuilder().setPrettyPrinting().create()
-        private val path get() = FabricLoader.getInstance().configDir.resolve("mageaddons.json")
-
-        fun load(file: Path = path) {
-            if (!Files.exists(file)) return
-            runCatching {
-                val json = Files.newBufferedReader(file).use { gson.fromJson(it, JsonObject::class.java) }
-                // Gson otherwise allows null in non-nullable Kotlin fields.
-                require(json.entrySet().none { it.value.isJsonNull })
-                val loaded = gson.fromJson(json, Settings::class.java)
-                require(listOf(loaded.mapScale, loaded.blessingScale, loaded.playerHeadScale, loaded.playerNameScale,
-                    loaded.textScale, loaded.scoreScale).all { it in 0.1f..4f })
-                require(loaded.witherDoorOutlineWidth in 1f..10f && loaded.mapBorderWidth in 0f..10f)
-                Config = loaded
-            }.onFailure { logger.warn("Invalid MageAddons settings, keeping current values", it) }
+        fun load(file: Path = SettingsStore.path) {
+            SettingsStore.read(file)?.let { Config = it }
         }
 
-        fun save(file: Path = path) {
-            runCatching {
-                Files.createDirectories(file.parent)
-                val temp = Files.createTempFile(file.parent, "mageaddons-", ".tmp")
-                try {
-                    Files.newBufferedWriter(temp).use { gson.toJson(Config, it) }
-                    Files.move(temp, file, REPLACE_EXISTING)
-                } finally {
-                    Files.deleteIfExists(temp)
-                }
-            }.onFailure { logger.error("Could not save MageAddons settings", it) }
-        }
+        fun save(file: Path = SettingsStore.path) = SettingsStore.write(file, Config)
     }
 }

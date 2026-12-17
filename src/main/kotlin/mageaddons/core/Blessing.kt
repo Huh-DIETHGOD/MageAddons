@@ -1,4 +1,4 @@
-package mageaddons.utils.impl
+package mageaddons.core
 
 enum class Blessing(val displayName: String, val symbol: String) {
     POWER("Power", "❁"),

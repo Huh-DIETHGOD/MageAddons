@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 // Only the host string supplied to our own detector. The game still uses its isolated singleplayer level.
 @Mixin(Location.class)
 abstract class MockServerName {
-    @ModifyVariable(method = "detect", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    @ModifyVariable(method = "isHypixel", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private String mageaddonsTest$host(String original) {
         return BlockVisualSmokeTest.fixture ? "mc.hypixel.net" : original;
     }

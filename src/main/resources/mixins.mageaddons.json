@@ -3,5 +3,5 @@
   "minVersion": "0.8",
   "package": "mageaddons.mixins",
   "compatibilityLevel": "JAVA_25",
-  "client": ["TabOverlayAccessor", "RenderSectionRegionMixin"]
+  "client": ["TabOverlayAccessor", "RenderSectionRegionMixin", "KeyboardHandlerMixin"]
 }

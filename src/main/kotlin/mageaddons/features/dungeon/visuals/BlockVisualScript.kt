@@ -1,9 +1,9 @@
-package mageaddons.features.dungeon
+package mageaddons.features.dungeon.visuals
 
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
-import mageaddons.utils.impl.Floor
+import mageaddons.core.Floor
 
 /** Declarative data only. No expressions, includes, command dispatch or external resources. */
 internal data class BlockVisualRule(
