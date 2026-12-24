@@ -33,6 +33,8 @@ public class ClientSmokeTest implements FabricClientGameTest {
         context.waitForScreen(TitleScreen.class);
         try (var world = context.worldBuilder().create()) {
             world.getConnection().waitForChunksDownload();
+            WorldScanSmokeTest.run(context);
+            MapSmokeTest.run(context);
             context.runOnClient(client -> {
                 var commands = ClientCommands.getActiveDispatcher().getRoot();
                 if (commands.getChild("ma") == null || commands.getChild("mageaddons") == null) {
@@ -197,6 +199,8 @@ public class ClientSmokeTest implements FabricClientGameTest {
             BlockVisualSmokeTest.run(context);
             SubtitleSmokeTest.run(context);
             HotkeySmokeTest.run(context);
+            DungeonToolsSmokeTest.run(context);
+            LayoutSmokeTest.run(context);
         }
         context.waitForScreen(TitleScreen.class);
         context.runOnClient(client -> {

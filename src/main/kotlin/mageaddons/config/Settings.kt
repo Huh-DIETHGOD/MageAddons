@@ -53,6 +53,22 @@ class Settings {
     // Dungeon P5
     var dragonHelper = false
     var dragonBox = false
+    var dragonZones = false
+    var dragonHealth = true
+    var dragonTimer = true
+    var dragonAlerts = true
+    var dragonScale = 1f
+
+    // Dungeon inventory helpers are independent so another mod can own either menu.
+    var terminalSolver = false
+    var terminalNumbers = 2
+    var terminalReverse = true
+    var terminalMelody = true
+    var leapMenu = false
+    var leapSorting = 0
+    var leapKeys = true
+    var leapClassOnly = false
+    var leapScale = 1f
 
     // Dungeon Blessing
     var blessingDisplay = false

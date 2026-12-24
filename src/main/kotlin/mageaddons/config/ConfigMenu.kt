@@ -19,7 +19,7 @@ object ConfigMenu {
         }
         group(Section.GENERAL) {
             toggle("Map enabled", Settings::mapEnabled, "Show the dungeon minimap.")
-            toggle("Automatic scan", Settings::autoScan, "Identify rooms in loaded chunks.")
+            toggle("Automatic scan", Settings::autoScan, "Scan the whole floor on entry. Retry as chunks load.")
             toggle("Chat info", Settings::scanChatInfo, "Report room totals after a scan.")
             toggle("Show run info", Settings::mapShowRunInformation, "Add run statistics below the map.")
             toggle("Score element", Settings::scoreElementEnabled, "Show a separate score panel.")
@@ -58,8 +58,13 @@ object ConfigMenu {
             scale("Darken amount", Settings::mapDarkenPercent, 0f, 1f)
         }
         group(Section.P5) {
-            toggle("Dragon helper", Settings::dragonHelper, "Track a loaded dragon in the boss fight.")
-            toggle("Dragon box", Settings::dragonBox, "Outline the tracked target.")
+            toggle("Dragon helper", Settings::dragonHelper, "Track the five dragons in M7 phase 5.")
+            toggle("Spawn timer", Settings::dragonTimer, "Estimate spawn time from flame particles.")
+            toggle("Dragon health", Settings::dragonHealth, "Show live health for each tracked dragon.")
+            toggle("Dragon box", Settings::dragonBox, "Outline each loaded dragon in its color.")
+            toggle("Kill zones", Settings::dragonZones, "Outline the target area for each active dragon.")
+            toggle("Spawn alerts", Settings::dragonAlerts, "Show a local alert for each spawn.")
+            scale("Dragon HUD scale", Settings::dragonScale, .5f, 2f)
         }
         group(Section.BLESSING) {
             toggle("Blessing display", Settings::blessingDisplay, "Show active blessings in The Catacombs.")
@@ -135,6 +140,19 @@ object ConfigMenu {
         group(Section.SUBTITLES) {
             toggle("Chat subtitles", Settings::chatSubtitles, "Show matching messages in The Catacombs.")
             items += Option.Subtitles()
+        }
+        group(Section.TERMINALS) {
+            toggle("Terminal solver", Settings::terminalSolver, "F7 / M7 · Show hints on the original slots.")
+            choice("Click in order", Settings::terminalNumbers, "Next only", "Next 2", "Next 3", "Next 4")
+            toggle("Use right clicks", Settings::terminalReverse, "Same color · Show the shortest L / R route.")
+            toggle("Melody timing", Settings::terminalMelody, "Highlight the button when the panes align.")
+        }
+        group(Section.LEAP) {
+            toggle("Leap GUI", Settings::leapMenu, "Show four teammate cards in Spirit Leap.")
+            choice("Card order", Settings::leapSorting, "Odin", "Class", "Name", "Slot")
+            toggle("Number keys", Settings::leapKeys, "Press 1 to 4 to select a visible teammate.")
+            toggle("Class only", Settings::leapClassOnly, "Hide names when the class is known.")
+            scale("Card scale", Settings::leapScale, .5f, 2f)
         }
         group(Section.COMBAT) {
             toggle("Ragnarok Axe tracker", Settings::ragAxe)

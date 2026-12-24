@@ -114,7 +114,7 @@ class BlessingTest {
     @Test
     fun legacyMenuCoversEverySettingExactlyOnce() {
         assertEquals(Section.entries.toList(), ConfigMenu.sections.keys.toList())
-        assertEquals(11, Section.entries.count { it.dungeon })
+        assertEquals(13, Section.entries.count { it.dungeon })
         val keys = ConfigMenu.all.map { it.key.name }
         val saved = Settings::class.java.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
         assertEquals(saved.map { it.name }.sorted(), keys.sorted())

@@ -50,7 +50,7 @@ java {
 tasks.withType<JavaCompile>().configureEach { options.release = 25 }
 kotlin { compilerOptions.jvmTarget = JvmTarget.JVM_25 }
 tasks.test { useJUnitPlatform() }
-tasks.jar { from("LICENSE", "LICENSE_YQLOSS") }
+tasks.jar { from("LICENSE", "LICENSE_YQLOSS", "LICENSE_ODIN") }
 
 // Opt in only on a machine with a display. No dedicated server is started.
 if (providers.gradleProperty("clientTests").isPresent) {
@@ -88,5 +88,5 @@ tasks.register<Zip>("clientPack") {
         from(tasks.jar)
         from(clientMods)
     }
-    from("README.md", "LICENSE", "LICENSE_YQLOSS")
+    from("README.md", "LICENSE", "LICENSE_YQLOSS", "LICENSE_ODIN")
 }

@@ -37,6 +37,7 @@ internal object SettingsStore {
             with(settings) {
                 require(listOf(mapScale, blessingScale, playerHeadScale, playerNameScale, textScale, scoreScale)
                     .all { it in .1f..4f })
+                require(leapScale in .5f..2f && dragonScale in .5f..2f)
                 require(witherDoorOutlineWidth in 1f..10f && mapBorderWidth in 0f..10f)
             }
             settings

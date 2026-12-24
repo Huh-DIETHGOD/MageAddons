@@ -76,7 +76,7 @@ class DungeonTest {
     @Test
     fun mapColorsUpdateRoomsAndDoorInPlace() {
         val pixels = ByteArray(128 * 128)
-        for (x in 5..20) pixels[5 * 128 + x] = 30
+        for (z in 5..20) for (x in 5..20) pixels[z * 128 + x] = 30
         val layout = assertNotNull(MapLayout.detect(pixels, 7))
         assertEquals(MapLayout(5, 5, 16), layout)
         pixels[13 * 128 + 23] = 119

@@ -2,6 +2,6 @@
   "required": true,
   "package": "mageaddons.test.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["MockServerName", "PacketCounter"],
+  "client": ["MockScanChunks", "MockScanKeys", "MockServerName", "MockParty", "PacketCounter"],
   "injectors": { "defaultRequire": 1 }
 }

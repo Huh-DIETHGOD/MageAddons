@@ -107,13 +107,14 @@ internal class HotkeyEditor(
         if (!recording) outline(badge.x, badge.y, badge.w, badge.h, CYAN)
         field(name, Rect(split, badge.y, right - split, 19), "e.g. Equipment")
         caption("Command", x, top + 75, WHITE)
-        caption("One command per press", right - 111, top + 75, MUTED, 111, .82f)
+        val note = "One command per press"
+        caption(note, right - (font.width(note) * .82f).roundToInt(), top + 75, MUTED, 111, .82f)
         field(command, Rect(x, top + 88, room, 19), "/equipment")
         caption("Active in", x, top + 117, WHITE)
         caption("Cooldown (s)", right - 74, top + 117, WHITE, 74)
-        val step = (room - 82) / 3
+        val scopes = Rect(x, top + 130, room - 82, 18)
         HotkeyScope.entries.forEachIndexed { i, scope ->
-            button(Rect(x + i * step, top + 130, step - 3, 18), scope.label, scope == rule.scope) {
+            button(scopes.column(i, HotkeyScope.entries.size, 3), scope.label, scope == rule.scope) {
                 rule = rule.copy(scope = scope)
                 select(null)
             }

@@ -6,12 +6,19 @@ import mageaddons.core.map.RoomType
 
 object RoomDataLoader {
     private var byCore = emptyMap<Int, RoomData>()
+    private var modern = emptyMap<Int, RoomData>()
+    val modernSize get() = modern.size
     val size get() = byCore.size
 
     fun load() {
-        val stream = requireNotNull(javaClass.getResourceAsStream("/assets/mageaddons/rooms.json"))
+        byCore = read("rooms.json")
+        modern = read("rooms-modern.json")
+    }
+
+    private fun read(file: String): Map<Int, RoomData> {
+        val stream = requireNotNull(javaClass.getResourceAsStream("/assets/mageaddons/$file"))
         val rooms = stream.bufferedReader().use { JsonParser.parseReader(it).asJsonArray }
-        byCore = buildMap {
+        return buildMap {
             for (element in rooms) {
                 val json = element.asJsonObject
                 val room = RoomData(
@@ -27,6 +34,9 @@ object RoomDataLoader {
             }
         }
     }
+
+    // The two encodings have independent hash spaces. Never try one key in the other index.
+    fun identify(modernCore: Int, legacyCore: Int): RoomData? = modern[modernCore] ?: byCore[legacyCore]
 
     fun findRoomData(core: Int): RoomData? = byCore[core]
 }

@@ -175,10 +175,10 @@ internal class SubtitleEditor(
         button(Rect(right - 92, y + 69, 51, 14), "{floor}") { insert("{floor}") }
         button(Rect(right - 37, y + 69, 37, 14), "\\n") { insert("\\n") }
         field(subtitle, Rect(x, y + 86, w, 17), "Use &6 for gold, &l for bold or &#RRGGBB")
-        val step = (w - 105) / 16
+        val swatches = Rect(x, y + 108, w - 106, 15)
         var hint = "Pick a color or type &#RRGGBB. Use && for a literal &."
         for (i in palette.indices) {
-            val tile = Rect(x + i * step, y + 109, step - 2, 13)
+            val tile = swatches.column(i, palette.size, 2)
             val code = "&" + i.toString(16)
             fill(tile.x, tile.y, tile.right, tile.bottom, palette[i] or 0xFF000000.toInt())
             if (tile.has(mouseX(), mouseY())) {
@@ -189,7 +189,7 @@ internal class SubtitleEditor(
         }
         val styles = listOf("B" to "&l", "I" to "&o", "U" to "&n", "S" to "&m", "R" to "&r")
         for ((i, pair) in styles.withIndex()) {
-            val b = Rect(right - 99 + i * 20, y + 108, 18, 15)
+            val b = Rect(right - 98 + i * 20, y + 108, 18, 15)
             button(b, pair.first) { insert(pair.second) }
             if (b.has(mouseX(), mouseY())) hint = pair.second + "  " +
                 listOf("Bold", "Italic", "Underline", "Strikethrough", "Reset")[i]
@@ -198,21 +198,22 @@ internal class SubtitleEditor(
     }
 
     private fun GuiGraphicsExtractor.timing(x: Int, y: Int, w: Int) {
-        val column = (w - 10) / 2
+        val columns = Rect(x, y + 82, w, 17)
+        val left = columns.column(0, 2, 10)
+        val right = columns.column(1, 2, 10)
         for (i in times.indices) {
-            val left = x + (i % 2) * (column + 10)
-            val top = y + 31 + (i / 2) * 24
-            caption(timeNames[i] + " (s)", left, top + 5, WHITE, column - 72)
-            field(times[i], Rect(left + column - 66, top, 66, 17))
+            val cell = columns.column(i % 2, 2, 10).copy(y = y + 31 + (i / 2) * 24)
+            caption(timeNames[i] + " (s)", cell.x, cell.mid - 4, WHITE, cell.w - 72)
+            field(times[i], Rect(cell.right - 66, cell.y, 66, 17))
         }
-        button(Rect(x, y + 82, column, 17), "Text shadow", rule.shadow) { rule = rule.copy(shadow = !rule.shadow) }
-        button(Rect(x + column + 10, y + 82, column, 17), "Background", rule.background) {
+        button(left, "Text shadow", rule.shadow) { rule = rule.copy(shadow = !rule.shadow) }
+        button(right, "Background", rule.background) {
             rule = rule.copy(background = !rule.background)
         }
-        caption("Scale  " + String.format(Locale.ROOT, "%.2fx", rule.scale), x, y + 110, GOLD, column - 50)
-        button(Rect(x + column - 44, y + 106, 20, 16), "-") { resizeBy(-1.0) }
-        button(Rect(x + column - 20, y + 106, 20, 16), "+") { resizeBy(1.0) }
-        button(Rect(x + column + 10, y + 106, column, 16), "Center on screen") { rule = rule.copy(x = .5f, y = .5f) }
+        caption("Scale  " + String.format(Locale.ROOT, "%.2fx", rule.scale), x, y + 110, GOLD, left.w - 50)
+        button(Rect(left.right - 44, y + 106, 20, 16), "-") { resizeBy(-1.0) }
+        button(Rect(left.right - 20, y + 106, 20, 16), "+") { resizeBy(1.0) }
+        button(right.copy(y = y + 106, h = 16), "Center on screen") { rule = rule.copy(x = .5f, y = .5f) }
         caption("Preview / Move lets you drag the subtitle and replay its timing.", x, y + 128, MUTED, w, .85f)
     }
 

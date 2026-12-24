@@ -1,5 +1,6 @@
 package mageaddons.features.dungeon.map
 
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import mageaddons.config.Config
 import mageaddons.core.DungeonClass
@@ -9,6 +10,7 @@ import mageaddons.features.dungeon.ScoreCalculation
 import mageaddons.mc
 import mageaddons.utils.Color
 import mageaddons.utils.Location
+import mageaddons.utils.MapLayout
 import mageaddons.utils.MapUtils
 import mageaddons.utils.RenderUtils.at
 import mageaddons.utils.RenderUtils.label
@@ -29,10 +31,28 @@ object MapRender {
 
     private fun center(index: Int) = STEP * (index + 1)
 
+    internal data class Placement(val x: Int, val y: Int, val scale: Float)
+
+    // Saved positions use the inner map origin. Reserve the outside border and the
+    // scaled stats below it when the GUI scale or window size changes.
+    internal fun place(width: Int, height: Int, border: Int, statsWidth: Int, rows: Int): Placement {
+        val right = maxOf(SIZE + border, ceil(statsWidth * .7f).toInt() + 1)
+        val bottom = SIZE + border + if (rows == 0) 0 else 3 + ceil(rows * 11 * .7f).toInt()
+        val maxHeight = (height - 48).coerceAtLeast(2) // Leave room for health and the hotbar.
+        val scale = minOf(Config.mapScale, (width - 1f) / (border + right), (maxHeight - 7f).coerceAtLeast(1f) / (border + bottom))
+        val min = ceil(border * scale).toInt()
+        return Placement(
+            (if (Config.mapX >= width) 10 else Config.mapX).coerceIn(min, maxOf(min, width - ceil(right * scale).toInt())),
+            (if (Config.mapY >= height) 10 else Config.mapY).coerceIn(min, maxOf(min, maxHeight - ceil(bottom * scale).toInt())), scale
+        )
+    }
+
     fun render(gui: GuiGraphicsExtractor) = with(gui) {
         if (Config.mapEnabled && !(Config.mapHideInBoss && Location.inBoss)) {
-            at(Config.mapX.toFloat(), Config.mapY.toFloat(), Config.mapScale) {
-                val border = Config.mapBorderWidth.roundToInt()
+            val border = Config.mapBorderWidth.roundToInt()
+            val stats = if (Config.mapShowRunInformation && !Dungeon.mapOnly) ScoreCalculation.lines(false) else emptyList()
+            val pos = place(guiWidth(), guiHeight(), border, stats.maxOfOrNull { mc.font.width(it) } ?: 0, stats.size)
+            at(pos.x.toFloat(), pos.y.toFloat(), pos.scale) {
                 if (border > 0) {
                     val color = Config.mapBorder.rgb
                     fill(-border, -border, SIZE + border, 0, color)
@@ -41,44 +61,57 @@ object MapRender {
                     fill(SIZE, 0, SIZE + border, SIZE, color)
                 }
                 fill(0, 0, SIZE, SIZE, Config.mapBackground.rgb)
-                drawTiles()
-                drawLabels()
-                drawPlayers()
-                if (Config.mapShowRunInformation) lines(ScoreCalculation.lines(false), 0, SIZE + 5, 0.7f)
+                val grid = MapUpdate.layout ?: MapLayout.forFloor(Location.dungeonFloor)
+                val columns = grid.columns
+                val rows = grid.rows
+                // Use one transform for the room grid, labels and player markers on smaller floors.
+                at((6 - columns) * STEP.toFloat(), (6 - rows) * STEP.toFloat(), 1f) {
+                    drawTiles(columns, rows)
+                    drawLabels(columns, rows)
+                    drawPlayers(columns, rows)
+                }
+                if (Dungeon.rooms.isEmpty()) label("Waiting for map", SIZE / 2, SIZE / 2 - 4, .85f)
+                if (stats.isNotEmpty()) lines(stats, 0, SIZE + border + 3, .7f)
             }
         }
     }
 
-    private fun GuiGraphicsExtractor.drawTiles() {
+    private fun GuiGraphicsExtractor.drawTiles(columns: Int, rows: Int) {
         for (tile in Dungeon.tiles) {
-            if (tile is Unknown) continue
+            if (tile is Unknown || tile.x > (columns - 1) * 2 || tile.z > (rows - 1) * 2) continue
             val x = center(tile.x)
             val z = center(tile.z)
             if (tile is Door) {
                 val dx = if (tile.x % 2 == 1) 2 else 3
                 val dz = if (tile.z % 2 == 1) 2 else 3
-                val color = if (tile.state == RoomState.UNOPENED) Config.colorUnopenedDoor else tile.color
+                val color = if (tile.state == RoomState.UNOPENED && tile.type == DoorType.NORMAL) Config.colorUnopenedDoor else tile.color
                 fill(x - dx, z - dz, x + dx, z + dz, color.rgb)
             } else if (tile is Room) {
                 val state = tile.uniqueRoom?.state ?: tile.state
                 val color = when {
-                    state != RoomState.UNDISCOVERED -> tile.color
+                    state == RoomState.UNOPENED && tile.uniqueRoom?.room?.data?.identified != true -> tile.color
+                    state != RoomState.UNDISCOVERED && state != RoomState.UNOPENED -> tile.color
                     Config.mapGrayUndiscovered -> Config.colorUnopened
                     Config.mapDarkenUndiscovered -> tile.color.darker(Config.mapDarkenPercent)
                     else -> tile.color
                 }
                 fill(x - 8, z - 8, x + 8, z + 8, color.rgb)
                 val group = tile.uniqueRoom?.tiles ?: continue
-                if (tile.x + 2 to tile.z in group) fill(x + 8, z - 8, x + 12, z + 8, color.rgb)
-                if (tile.x to tile.z + 2 in group) fill(x - 8, z + 8, x + 8, z + 12, color.rgb)
+                val east = tile.x + 2 to tile.z in group
+                val south = tile.x to tile.z + 2 in group
+                if (east) fill(x + 8, z - 8, x + 12, z + 8, color.rgb)
+                if (south) fill(x - 8, z + 8, x + 8, z + 12, color.rgb)
+                if (east && south && tile.x + 2 to tile.z + 2 in group)
+                    fill(x + 8, z + 8, x + 12, z + 12, color.rgb)
             }
         }
     }
 
-    private fun GuiGraphicsExtractor.drawLabels() {
+    private fun GuiGraphicsExtractor.drawLabels(columns: Int, rows: Int) {
         for (room in Dungeon.rooms) {
-            val x = room.tiles.map { center(it.first) }.average().roundToInt()
-            val z = room.tiles.map { center(it.second) }.average().roundToInt()
+            val x = center(room.labelX)
+            val z = center(room.labelZ)
+            if (x >= columns * 2 * STEP || z >= rows * 2 * STEP) continue
             val color = when (room.state) {
                 RoomState.GREEN -> Config.colorTextGreen
                 RoomState.CLEARED -> Config.colorTextCleared
@@ -95,12 +128,22 @@ object MapRender {
                 (Config.mapRoomNames == 1 && (room.type == RoomType.PUZZLE || room.type == RoomType.TRAP)))
             val icon = icons.getOrNull(Config.mapCheckmark - 1)?.get(room.state)
             if (show) {
-                val fit = minOf(Config.textScale, 18f / mc.font.width(name).coerceAtLeast(1))
-                label(name, x, if (icon == null) z - 2 else z + 1, fit, color)
+                val width = mc.font.width(name).coerceAtLeast(1)
+                if (width > 48 && icon == null && ' ' in name) {
+                    val first = name.substringBefore(' ')
+                    val rest = name.substringAfter(' ')
+                    val fit = minOf(Config.textScale, .75f, 16f / maxOf(mc.font.width(first), mc.font.width(rest), 1))
+                    val line = (fit * 9).roundToInt()
+                    label(first, x, z - line, fit, color)
+                    label(rest, x, z, fit, color)
+                } else {
+                    val fit = minOf(Config.textScale, if (icon == null) 1.5f else .75f, 16f / width)
+                    label(name, x, if (icon == null) z - (fit * 4).roundToInt() else z + 1, fit, color)
+                }
             }
             if (icon != null) {
                 // All three supplied texture sets cover the entire UV rectangle.
-                val size = if (show) 7 else 9
+                val size = if (show) 6 else 8
                 blit(GuiPipeline.TEXTURED, icon, x - size / 2, z - if (show) 7 else 4,
                     0f, 0f, size, size, size, size)
             }
@@ -109,14 +152,14 @@ object MapRender {
         }
     }
 
-    private fun GuiGraphicsExtractor.drawPlayers() {
+    private fun GuiGraphicsExtractor.drawPlayers(columns: Int, rows: Int) {
         val player = mc.player ?: return
         val names = Config.playerHeads == 2 ||
             (Config.playerHeads == 1 && player.mainHandItem.hoverName.string.contains("leap", true))
         fun marker(wx: Double, wz: Double, color: Color, name: String? = null) {
             val x = ((MapUtils.grid(wx) + 1) * STEP).roundToInt()
             val z = ((MapUtils.grid(wz) + 1) * STEP).roundToInt()
-            if (x !in 0..SIZE || z !in 0..SIZE) return
+            if (x !in 0..columns * STEP * 2 || z !in 0..rows * STEP * 2) return
             at(x.toFloat(), z.toFloat(), Config.playerHeadScale) {
                 if (name == null && Config.mapVanillaMarker) {
                     pose().rotate(Math.toRadians(player.yRot.toDouble()).toFloat())

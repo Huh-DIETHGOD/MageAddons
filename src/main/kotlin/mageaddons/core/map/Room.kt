@@ -8,8 +8,8 @@ class Room(override val x: Int, override val z: Int, var data: RoomData) : Tile 
     var uniqueRoom: UniqueRoom? = null
     override var state: RoomState = RoomState.UNDISCOVERED
     override val color: Color
-        get() = if (state == RoomState.UNOPENED) Config.colorUnopened
-        else when (data.type) {
+        get() = if (state == RoomState.UNOPENED && !(uniqueRoom?.room?.data ?: data).identified) Config.colorUnopened
+        else when (uniqueRoom?.type ?: data.type) {
             RoomType.BLOOD -> Config.colorBlood
             RoomType.CHAMPION -> Config.colorMiniboss
             RoomType.ENTRANCE -> Config.colorEntrance

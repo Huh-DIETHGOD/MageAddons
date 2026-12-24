@@ -50,7 +50,7 @@ internal abstract class OptionPanel(title: String) : PanelScreen(title) {
                 box(control, if (on) 0xFF267B73.toInt() else FIELD)
                 val k = if (on) x + tw - 12 else x + 2
                 fill(k, r.mid - 5, k + 10, r.mid + 5, if (on) CYAN else MUTED)
-                caption(if (on) "✓" else "x", if (on) x + 4 else x + tw - 11, top, if (on) WHITE else MUTED)
+                caption(if (on) "✓" else "x", if (on) x else x + 12, top, if (on) WHITE else MUTED, tw - 12, centered = true)
             }
             is Option.Choice -> {
                 box(control, FIELD)
@@ -68,7 +68,7 @@ internal abstract class OptionPanel(title: String) : PanelScreen(title) {
                 slider(bar, (value - opt.min) / (opt.max - opt.min), CYAN) { f ->
                     opt.key.set(values, ((opt.min + f * (opt.max - opt.min)) * 100).roundToInt() / 100f)
                 }
-                caption(String.format(Locale.ROOT, "%.2f", value), bar.right + 5, top, WHITE)
+                caption(String.format(Locale.ROOT, "%.2f", value), bar.right + 5, top, WHITE, 27, centered = true)
             }
             is Option.Message -> {
                 box(control, FIELD)
@@ -161,7 +161,7 @@ internal abstract class OptionPanel(title: String) : PanelScreen(title) {
         val r = Rect(p.x + 10, p.y + 23, w - 20, 17)
         box(r, FIELD)
         outline(r.x, r.y, r.w, r.h, if (invalid) 0xFFFF6977.toInt() else CYAN)
-        field.setRectangle(r.w - 10, 10, r.x + 5, r.y + 5)
+        field.setRectangle(r.w - 10, 10, r.x + 5, r.mid - 4)
         field.extractRenderState(this)
         hit(r) { field.isFocused = true }
         val hint = when (opt) {
@@ -184,7 +184,7 @@ internal abstract class OptionPanel(title: String) : PanelScreen(title) {
                     field.value = hex(Color(channels[0], channels[1], channels[2], channels[3]))
                     invalid = false
                 }
-                caption(channels[i].toString(), r.right - 43, y + 3, WHITE)
+                caption(channels[i].toString(), r.right - 46, y + 3, WHITE, 27, centered = true)
             }
             fill(r.right - 19, p.y + 57, r.right, p.y + 118, color.rgb)
         }

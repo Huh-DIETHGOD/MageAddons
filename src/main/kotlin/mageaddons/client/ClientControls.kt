@@ -48,16 +48,22 @@ internal object ClientControls {
                     root.then(literal(id).executes { run(); 1 })
                 }
                 subcommand("config") { openSettings = Section.GENERAL }
+                subcommand("map") { openSettings = Section.MAP }
                 subcommand("blessings") { openSettings = Section.BLESSING }
                 subcommand("subtitles") { openSettings = Section.SUBTITLES }
                 subcommand("hotkeys") { openSettings = Section.HOTKEYS }
+                subcommand("leap") { openSettings = Section.LEAP }
+                subcommand("terminals") { openSettings = Section.TERMINALS }
+                subcommand("dragons") { openSettings = Section.P5 }
                 subcommand("help") {
-                    sendClientMessage("/ma config, /ma blessings, /ma subtitles, /ma hotkeys, /ma scan, /ma status, /ma af")
+                    sendClientMessage("/ma config, /ma map, /ma blessings, /ma subtitles, /ma hotkeys, /ma terminals, /ma dragons, /ma leap, /ma scan, /ma status, /ma af")
                 }
-                subcommand("status") { sendClientMessage(Dungeon.status()) }
+                subcommand("status") {
+                    sendClientMessage(Dungeon.mapStatus())
+                    if (Location.inDungeons) sendClientMessage(Dungeon.status())
+                }
                 subcommand("scan") {
-                    if (Location.inDungeons) DungeonScan.scan(manual = true)
-                    else sendClientMessage("§eEnter The Catacombs before scanning.")
+                    DungeonScan.scan(manual = true)
                 }
                 subcommand("af") { Autofisher.toggle() }
                 subcommand("autofisher") { Autofisher.toggle() }

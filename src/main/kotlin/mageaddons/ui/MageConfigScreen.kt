@@ -30,20 +30,24 @@ internal class MageConfigScreen(
     private var results = ConfigMenu.sections
     private var menuScroll = 0
     private var scroll = 0
+    private var scrollFraction = 0.0
     private var menuLimit = 0
     private var limit = 0
     private var preview = false
     private var reloaded = false
     private var revealRule: Int? = null
-    private val actionPages = setOf(Section.BLESSING, Section.BLOCKS, Section.SUBTITLES, Section.QOL, Section.HOTKEYS)
+    private val actionPages = setOf(Section.MAP, Section.P5, Section.TERMINALS, Section.LEAP, Section.BLESSING, Section.BLOCKS, Section.SUBTITLES, Section.QOL, Section.HOTKEYS)
     private lateinit var search: EditBox
     private val frame get() = Rect((width - minOf(width - 16, 604)) / 2,
         (height - minOf(height - 14, 383)) / 2, minOf(width - 16, 604), minOf(height - 14, 383))
     private val divider get() = frame.x + (frame.w / 4).coerceIn(94, 132)
-    private val main get() = Rect(divider + 5, frame.y + 49, frame.right - divider - 12, frame.h - 76)
-    private val nav get() = Rect(frame.x + 4, main.y, divider - frame.x - 8, main.h)
-    private val rowHeight get() = if (height < 280) 26 else 30
-    private val navHeight get() = if (height < 280) 14 else 17
+    private val available get() = frame.h - 76
+    private val rowHeight get() = rowStep(available, if (height < 280) 25 else 29)
+    private val navHeight get() = rowStep(available, if (height < 280) 15 else 17)
+    private val main get() = Rect(divider + 5, frame.y + 49, frame.right - divider - 12, available / rowHeight * rowHeight)
+    private val nav get() = Rect(frame.x + 4, main.y, divider - frame.x - 8, available / navHeight * navHeight)
+
+    private fun snap(pixels: Int, step: Int) = (pixels.toFloat() / step).roundToInt() * step
 
     override fun init() {
         super.init()
@@ -90,7 +94,7 @@ internal class MageConfigScreen(
         search.extractRenderState(this)
         if (search.value.isEmpty() && !search.isFocused) {
             caption("Search settings", sr.x + 16, sr.y + 4, MUTED, sr.w - 43)
-            caption("Ctrl F", sr.right - 30, sr.y + 5, MUTED, 26, .8f)
+            caption("Ctrl F", sr.right - 30, sr.y + 4, MUTED, 26, .8f)
         }
         hit(sr) { search.isFocused = true }
         if (search.value.isNotEmpty()) {
@@ -99,10 +103,18 @@ internal class MageConfigScreen(
         }
         fill(divider, f.y + 29, divider + 1, f.bottom - 26, EDGE)
         caption("Categories", nav.x + 6, f.y + 34, GOLD)
-        val action = Rect(main.right - 75, f.y + 30, 72, 15)
-        caption(if (results.isEmpty()) "Search" else selected.path, main.x + 4, f.y + 34, GOLD,
-            main.w - if (selected in actionPages) 79 else 10)
+        val action = Rect(main.right - 78, f.y + 30, 72, 16)
+        caption(if (results.isEmpty()) "Search" else selected.path, main.x + 7, action.mid - 4, GOLD,
+            main.w - if (selected in actionPages) 91 else 14)
         if (results.isNotEmpty()) when (selected) {
+            Section.P5, Section.TERMINALS, Section.LEAP -> button(action, "Preview") {
+                minecraft.gui.setScreen(DungeonPreview(this@MageConfigScreen, values, selected))
+            }
+            Section.MAP -> button(action, "Reset HUD") {
+                values.mapScale = ConfigMenu.defaults.mapScale
+                values.mapX = ConfigMenu.defaults.mapX
+                values.mapY = ConfigMenu.defaults.mapY
+            }
             Section.BLESSING -> button(action, "Edit HUD") { preview = true }
             Section.SUBTITLES -> button(action, "+ Add rule", true) { editRule(null) }
             Section.QOL -> button(action, "Hotkeys") {
@@ -139,7 +151,7 @@ internal class MageConfigScreen(
         val pages = groups.filter { !it.dungeon || expanded }
         val total = (pages.size + if (dungeon) 1 else 0) * navHeight
         menuLimit = (total - nav.h).coerceAtLeast(0)
-        menuScroll = menuScroll.coerceIn(0, menuLimit)
+        menuScroll = snap(menuScroll, navHeight).coerceIn(0, menuLimit)
         var y = nav.y - menuScroll
         viewport(nav) {
             if (dungeon) {
@@ -199,7 +211,7 @@ internal class MageConfigScreen(
             if (index >= 0) scroll = ((index + it + 1) * rowHeight - main.h).coerceAtLeast(0)
             revealRule = null
         }
-        scroll = scroll.coerceIn(0, limit)
+        scroll = snap(scroll, rowHeight).coerceIn(0, limit)
         viewport(main) {
             options.forEachIndexed { index, opt ->
                 val r = Rect(main.x, main.y + index * rowHeight - scroll, main.w - 6, rowHeight - 2)
@@ -236,20 +248,25 @@ internal class MageConfigScreen(
             caption("Bind one key or combination to a command.", area.x + 7, area.y + 25, MUTED, area.w - 12, .85f)
             button(Rect(area.x + 7, area.y + 39, 92, 15), "Create hotkey") { editHotkey(null) }
         }
+        val labels = list.map { it.chord.label() }
+        val keyWidth = ((labels.maxOfOrNull { font.width(it) } ?: 0) + 12).coerceIn(26, maxOf(26, area.w / 3))
         list.forEachIndexed { i, rule ->
             val r = area.copy(y = area.y + i * rowHeight)
             if (r.bottom <= main.y || r.y >= main.bottom) return@forEachIndexed
             box(r, if (hot(r)) HOVER else ROW)
             hit(r) { editHotkey(i) }
-            val key = rule.chord.label()
-            val keyWidth = (font.width(key) + 12).coerceIn(26, maxOf(26, r.w / 3))
+            val key = labels[i]
             val badge = Rect(r.x + 6, r.mid - 8, keyWidth, 16)
             box(badge, FIELD)
-            caption(key, badge.x + 6, badge.mid - 4, if (rule.enabled) CYAN else MUTED, keyWidth - 10)
+            caption(key, badge.x + 3, badge.mid - 4, if (rule.enabled) CYAN else MUTED, keyWidth - 6, centered = true)
             val x = badge.right + 7
             val room = r.right - x - 92
             caption(rule.title, x, r.mid - 9, if (rule.enabled) WHITE else MUTED, room)
-            val detail = if (rule.name.isBlank()) rule.scope.label else "${rule.command} · ${rule.scope.label}"
+            val detail = when {
+                rule.name.isBlank() -> rule.scope.label
+                room < 90 -> rule.command
+                else -> "${rule.command} · ${rule.scope.label}"
+            }
             caption(detail, x, r.mid + 2, MUTED, room, .8f)
             button(Rect(r.right - 84, r.mid - 7, 34, 14), if (rule.enabled) "On" else "Off", rule.enabled) {
                 val next = rule.copy(enabled = !rule.enabled)
@@ -397,9 +414,18 @@ internal class MageConfigScreen(
         if (preview) {
             values.blessingScale = ((values.blessingScale * 20 + vertical).roundToInt() / 20f).coerceIn(.1f, 4f)
         } else if (x < divider) {
-            menuScroll = (menuScroll - (vertical * navHeight * 2).roundToInt()).coerceIn(0, menuLimit)
-        } else scroll = (scroll - (vertical * rowHeight).roundToInt()).coerceIn(0, limit)
+            menuScroll = wheel(menuScroll, vertical, navHeight, menuLimit)
+        } else scroll = wheel(scroll, vertical, rowHeight, limit)
         return true
+    }
+
+    private fun wheel(offset: Int, delta: Double, step: Int, limit: Int): Int {
+        if (delta == 0.0) return offset
+        if (scrollFraction * delta < 0) scrollFraction = 0.0
+        scrollFraction += delta
+        val rows = scrollFraction.toInt()
+        scrollFraction -= rows
+        return (offset - rows * step).coerceIn(0, limit)
     }
 
     private fun activeField() = when {

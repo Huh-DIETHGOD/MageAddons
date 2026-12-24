@@ -4,6 +4,7 @@ import mageaddons.client.ClientControls
 import mageaddons.client.drawDungeonHud
 import mageaddons.config.Settings
 import mageaddons.features.dungeon.Dungeon
+import mageaddons.features.dungeon.map.DungeonScan
 import mageaddons.features.dungeon.subtitles.ChatSource
 import mageaddons.features.dungeon.subtitles.ChatSubtitles
 import mageaddons.features.dungeon.visuals.DungeonBlockVisuals
@@ -34,6 +35,7 @@ class MageAddons : ClientModInitializer {
         Settings.load()
         DungeonBlockVisuals.load()
         RoomDataLoader.load()
+        DungeonScan.register()
         ClientControls.register()
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ -> reset() }
         ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> reset() }
@@ -59,7 +61,8 @@ class MageAddons : ClientModInitializer {
             VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("mageaddons", "dungeon")
         ) { gui -> drawDungeonHud(gui) }
         val version = FabricLoader.getInstance().getModContainer("mageaddons").get().metadata.version.friendlyString
-        logger.info("MageAddons {} initialized with {} room fingerprints", version, RoomDataLoader.size)
+        logger.info("MageAddons {} initialized with {} modern and {} legacy room fingerprints",
+            version, RoomDataLoader.modernSize, RoomDataLoader.size)
     }
 
     /** Both events can fire during one transition. Clear only session state and keep saved rules. */

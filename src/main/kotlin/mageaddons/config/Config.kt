@@ -11,9 +11,10 @@ fun Settings.createConfigScreen(parent: Screen?, initial: Section = Section.GENE
     MageConfigScreen(parent, this, initial)
 
 enum class Section(val label: String, val dungeon: Boolean = true) {
-    GENERAL("General"), MESSAGE("Message"), MAP("Map"), RENDER("Map Render"), P5("P5"),
+    GENERAL("General"), MESSAGE("Message"), MAP("Map"), RENDER("Map Render"), P5("P5 Dragons"),
     BLESSING("Blessing"), COLORS("Colors"), SCORE("Score"), RUN("Run Info"),
     BLOCKS("Block Visuals"), SUBTITLES("Chat Subtitles"),
+    TERMINALS("Terminals"), LEAP("Leap GUI"),
     COMBAT("Combat", false), QOL("QOL", false), HOTKEYS("Hotkey Management", false),
     OTHER("Other Features", false), DEBUG("Debug", false);
 

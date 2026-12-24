@@ -5,128 +5,173 @@ import mageaddons.core.RoomData
 import mageaddons.core.map.*
 import mageaddons.features.dungeon.Dungeon
 import mageaddons.mc
+import mageaddons.utils.Location
+import mageaddons.utils.MapLayout
 import mageaddons.utils.MapUtils
 import mageaddons.utils.RoomDataLoader
 import mageaddons.utils.Utils.sendClientMessage
-import net.minecraft.client.multiplayer.ClientLevel
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.minecraft.core.BlockPos
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.util.datafix.fixes.BlockStateData
-import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.level.block.InfestedBlock
+import net.minecraft.world.level.chunk.LevelChunk
 
-/** The bundled fingerprints use decimal block IDs from before the Flattening. */
-object RoomFingerprint {
-    private val legacy by lazy {
-        buildMap {
-            for (state in 0 until (256 shl 4)) {
-                val name = BlockStateData.upgradeBlock(state).removePrefix("minecraft:")
-                putIfAbsent(name, state shr 4)
-            }
-            put("air", 0)
-            put("cave_air", 0)
-            put("void_air", 0)
-            put("stone", 1)
-            put("grass_block", 2)
-            put("water", 9)
-            put("lava", 11)
-            put("dirt_path", 208)
-            put("short_grass", 31)
-            put("grass", 31)
-            put("cobweb", 30)
-            put("bricks", 45)
-            put("oak_sign", 63)
-            put("oak_wall_sign", 68)
-            put("stone_bricks", 98)
-            put("mossy_stone_bricks", 98)
-            put("cracked_stone_bricks", 98)
-            put("chiseled_stone_bricks", 98)
-        }
-    }
-    private val cache = mutableMapOf<Block, Int>()
-
-    fun legacyId(path: String): Int = legacy[path] ?: 0
-
-    fun hash(read: (Int) -> Int): Int {
-        var foundation = 0
-        val column = StringBuilder(192)
-        for (y in 140 downTo 12) {
-            val id = read(y)
-            if (id == 0 && y < 69 && foundation >= 2) {
-                repeat(y - 11) { column.append('0') }
-                break
-            }
-            foundation = if (id == 7) foundation + 1 else 0
-            // Chests and replaceable planks are excluded by the rooms.json format.
-            if (id != 5 && id != 54 && id != 146) column.append(id)
-        }
-        return column.toString().hashCode()
-    }
-
-    fun identify(level: ClientLevel, x: Int, z: Int): RoomData? {
-        val cursor = BlockPos.MutableBlockPos()
-        val chunk = level.getChunk(x shr 4, z shr 4)
-        val core = hash { y ->
-            val block = chunk.getBlockState(cursor.set(x, y, z)).block
-            cache.getOrPut(block) { legacyId(BuiltInRegistries.BLOCK.getKey(block).path) }
-        }
-        return RoomDataLoader.findRoomData(core)
-    }
-}
-
+/** One room center or passage per chunk, starting at (-185, -185). No chunk tickets or requests. */
 object DungeonScan {
-    private val scanned = BooleanArray(121)
+    private enum class Result { PENDING, EMPTY, UNKNOWN, MATCHED, DOOR, BRIDGE }
+    private val results = Array(121) { Result.PENDING }
+    private val dirty = BooleanArray(121)
+    private var pass = 0
+    private var lastLayout: MapLayout? = null
     private var summaryShown = false
+    private val grid get() = MapUpdate.layout ?: MapLayout.forFloor(Location.dungeonFloor)
+    private val eligible get() = (Dungeon.liveFloor != null || Dungeon.mapOnly) && !Location.inBoss
+
+    fun register() {
+        ClientChunkEvents.CHUNK_LOAD.register { level, chunk ->
+            if (level !== mc.level) return@register
+            val x = chunk.pos.x - (MapUtils.ORIGIN shr 4)
+            val z = chunk.pos.z - (MapUtils.ORIGIN shr 4)
+            if (x in 0..10 && z in 0..10) dirty[z * 11 + x] = true
+        }
+    }
 
     fun reset() {
-        scanned.fill(false)
+        results.fill(Result.PENDING)
+        dirty.fill(false)
+        pass = 0
+        lastLayout = null
         summaryShown = false
     }
 
+    internal fun isBridge(index: Int) = results[index] == Result.BRIDGE
+
     fun scan(manual: Boolean = false) {
-        val level = mc.level ?: return
-        if (manual) reset()
-        val tiles = Dungeon.tiles
-        for (index in tiles.indices) {
-            val gx = index % 11
-            val gz = index / 11
-            if (gx % 2 == 1 && gz % 2 == 1) continue
-            val previous = tiles[index]
-            if (scanned[index] && previous !is Door) continue
-            val x = MapUtils.world(gx)
-            val z = MapUtils.world(gz)
-            if (!level.hasChunk(x shr 4, z shr 4)) continue
-            val height = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z)
-            if (height < 12) continue
-            if (gx % 2 == 0 && gz % 2 == 0) {
-                val data = RoomFingerprint.identify(level, x, z)
-                if (data != null) {
-                    tiles[index] = Room(gx, gz, data).also { it.state = previous.state }
-                } else if (previous is Unknown) {
-                    tiles[index] = Room(gx, gz, RoomData("Unknown", RoomType.NORMAL))
-                }
-            } else {
-                val block = level.getBlockState(BlockPos(x, 69, z)).block
-                val type = when {
-                    block == Blocks.COAL_BLOCK -> DoorType.WITHER
-                    block == Blocks.DYED_TERRACOTTA.red() -> DoorType.BLOOD
-                    block == Blocks.INFESTED_STONE || block == Blocks.INFESTED_STONE_BRICKS -> DoorType.ENTRANCE
-                    height == 74 || height == 82 -> DoorType.NORMAL
-                    else -> null
-                }
-                if (previous is Door && previous.type == DoorType.WITHER) {
-                    previous.opened = block == Blocks.AIR
-                } else if (type != null) {
-                    tiles[index] = Door(gx, gz, type)
-                }
+        if (!eligible) {
+            if (manual) sendClientMessage("§eEnter The Catacombs before scanning. Scanning pauses in boss.")
+            return
+        }
+        if (!manual && !Config.autoScan) return
+        val source = mc.level?.chunkSource ?: return
+        // The first pass includes chunks delivered before the sidebar. Subsequent passes process
+        // arrivals every five ticks and retry incomplete columns and door changes once a second.
+        val layout = grid
+        if (layout != lastLayout) {
+            lastLayout = layout
+            pass = 0
+            summaryShown = false
+            for (i in results.indices) {
+                if (i % 11 >= layout.columns * 2 - 1 || i / 11 >= layout.rows * 2 - 1)
+                    results[i] = Result.PENDING
             }
-            scanned[index] = true
         }
-        MapUpdate.groupRooms()
-        if (manual || (!summaryShown && scanned.indices.all { scanned[it] || it % 11 % 2 == 1 || it / 11 % 2 == 1 })) {
-            summaryShown = true
-            if (manual || Config.scanChatInfo) sendClientMessage(Dungeon.status())
+        val retry = pass++ % 4 == 0
+        var changed = false
+        for (z in 0..2 * (layout.rows - 1)) for (x in 0..2 * (layout.columns - 1)) {
+            if (x % 2 == 1 && z % 2 == 1) continue
+            val index = z * 11 + x
+            val last = results[index]
+            if (!manual && !dirty[index] && (!retry || last == Result.MATCHED)) continue
+            val chunk = source.getChunkNow(MapUtils.world(x) shr 4, MapUtils.world(z) shr 4) ?: continue
+            dirty[index] = false
+            val old = Dungeon.tiles[index]
+            val result = if (x % 2 == 0 && z % 2 == 0) readRoom(chunk, index) else readPassage(chunk, index)
+            // A transient empty column during a resend must not erase an earlier positive match.
+            if (result == Result.EMPTY && last != Result.PENDING) continue
+            results[index] = result
+            if (last != result || old !== Dungeon.tiles[index]) changed = true
         }
+        if (changed) MapUpdate.groupRooms()
+        if (!manual && (summaryShown || !changed || !Config.scanChatInfo)) return
+        val progress = coverage()
+        if (manual || progress.complete) {
+            if (progress.complete) summaryShown = true
+            sendClientMessage(progress.toString())
+            if (Dungeon.liveFloor != null) sendClientMessage(Dungeon.status())
+        }
+    }
+
+    private fun readRoom(chunk: LevelChunk, index: Int): Result {
+        val x = index % 11
+        val z = index / 11
+        val cursor = BlockPos.MutableBlockPos(MapUtils.world(x), 0, MapUtils.world(z))
+        val column = RoomFingerprint.column { y ->
+            RoomFingerprint.sample(chunk.getBlockState(cursor.setY(y)))
+        }
+        val data = RoomDataLoader.identify(column.modern, column.numeric)
+        val previous = Dungeon.tiles[index]
+        if (data != null) {
+            if (previous !is Room || previous.data != data) {
+                Dungeon.tiles[index] = Room(x, z, data).also { it.state = previous.state }
+            }
+            return Result.MATCHED
+        }
+        if (previous is Room && previous.data.identified) return Result.MATCHED
+        if (column.roof < 69) return Result.EMPTY
+        if (previous is Unknown) Dungeon.tiles[index] = Room(x, z, RoomData("Unknown", RoomType.NORMAL))
+        return Result.UNKNOWN
+    }
+
+    private fun readPassage(chunk: LevelChunk, index: Int): Result {
+        val x = index % 11
+        val z = index / 11
+        val cursor = BlockPos.MutableBlockPos(MapUtils.world(x), 69, MapUtils.world(z))
+        val marker = chunk.getBlockState(cursor)
+        val old = Dungeon.tiles[index] as? Door
+        if (old?.type == DoorType.WITHER && marker.isAir) old.opened = true
+        val roof = (140 downTo 69).firstOrNull {
+            val state = chunk.getBlockState(cursor.setY(it))
+            !state.isAir && state.block != Blocks.GOLD_BLOCK
+        } ?: return Result.EMPTY
+        if (MapUpdate.connects(x, z)) return Result.BRIDGE
+        // Legacy height values 74 and 82 refer to the first air block above the door.
+        val type = when {
+            marker.block == Blocks.COAL_BLOCK -> DoorType.WITHER
+            marker.block == Blocks.DYED_TERRACOTTA.red() -> DoorType.BLOOD
+            marker.block is InfestedBlock -> DoorType.ENTRANCE
+            roof == 73 || roof == 81 -> DoorType.NORMAL
+            else -> {
+                // A partial column can briefly resemble a low door frame. Only retract a
+                // locally inferred door, never a narrow strip confirmed by the server map.
+                if (old?.state == RoomState.UNDISCOVERED) Dungeon.tiles[index] = Unknown(x, z)
+                return Result.BRIDGE
+            }
+        }
+        if (old == null) {
+            Dungeon.tiles[index] = Door(x, z, type)
+        } else {
+            if (type != DoorType.NORMAL) old.type = type
+            if (old.type == DoorType.WITHER) old.opened = marker.isAir
+        }
+        return Result.DOOR
+    }
+
+    internal data class Coverage(
+        val roofs: Int, val total: Int, val unmatched: Int, val gaps: Int, val links: Int, val empty: Int
+    ) {
+        val complete get() = roofs == total && gaps == links
+        override fun toString(): String {
+            val pending = total - roofs - empty
+            val missing = if (roofs == total) "" else " · $pending pending · $empty empty"
+            return "Scan · $roofs/$total roofs$missing · $unmatched unmatched · $gaps/$links passages checked"
+        }
+    }
+
+    internal fun coverage(): Coverage {
+        val layout = grid
+        var roofs = 0
+        var unmatched = 0
+        var empty = 0
+        var gaps = 0
+        for (z in 0..2 * (layout.rows - 1)) for (x in 0..2 * (layout.columns - 1)) {
+            val result = results[z * 11 + x]
+            if (x % 2 == 0 && z % 2 == 0) {
+                if (result == Result.MATCHED || result == Result.UNKNOWN) roofs++
+                if (result == Result.UNKNOWN) unmatched++
+                if (result == Result.EMPTY) empty++
+            } else if (x % 2 != z % 2 && result != Result.PENDING) gaps++
+        }
+        val total = layout.columns * layout.rows
+        return Coverage(roofs, total, unmatched, gaps, 2 * total - layout.columns - layout.rows, empty)
     }
 }
