@@ -81,7 +81,10 @@ object DungeonScan {
             results[index] = result
             if (last != result || old !== Dungeon.tiles[index]) changed = true
         }
-        if (changed) MapUpdate.groupRooms()
+        if (changed) {
+            MapUpdate.groupRooms()
+            MapUpdate.invalidatePixels()
+        }
         if (!manual && (summaryShown || !changed || !Config.scanChatInfo)) return
         val progress = coverage()
         if (manual || progress.complete) {

@@ -34,6 +34,21 @@
 
 `/mageaddons` 与 `/ma` 等效。界面保留原项目的英文选项。`Debug → Force SkyBlock` 可在本地模拟 F7，普通世界没有真实地牢地图。所有通知均在本机显示。
 
+## 地牢计时和个人最佳成绩
+
+**Dungeon → Message → Personal bests** 默认开启，独立于 Team info。每局结算时，客户端等待约 1.5 秒合并击败、得分和额外统计消息。只有本机看得到这行结果。用 `/ma pb` 查看全部已有记录，或用 `/ma pb m7` 指定楼层。
+
+例如，M7 本次用时 6 分 12 秒，上一次最快为 6 分 17 秒，S+ 最快为 6 分 20 秒。聊天栏会显示
+
+```text
+[MageAddons] M7 S+ 304 · Run 6:12 · PB 6:12 NEW! (-0:05) · S+ PB 6:12 NEW! (-0:08)
+```
+
+- PB 是该楼层所有通关中用时最短的一局。S+ PB 单独统计 S+ 通关。出现服务器评级时以评级为准，只有总分时以 300 分为界。
+- `First!` 表示首次记录，`Tie` 表示追平。负差值表示比原纪录快，正差值表示慢。用时以分、秒显示，服务器提供小数时保留至毫秒。
+- 以英文服务器结算消息为准。失败、无法确定是否通关、只有估计时间的局会显示耗时和已有 PB，保留原纪录。`~` 表示最近的计时栏读数或本地估算，`—` 表示无可用数据。直接离开且没有收到结算消息时，放弃这局。模拟 F7 不会生成成绩。
+- 数据按 Minecraft 玩家 UUID 和楼层保存于实例目录 `config/mageaddons/personal-bests/<UUID>.json`。只记录启用后本机观察到的成绩。若读取或写入失败，聊天栏提示 `PB unavailable`，错误详情见客户端日志。
+
 ## 设置界面
 
 - 点击左侧的 Dungeon 展开或折叠 General、Message、Map、Map Render、P5 Dragons、Blessing、Colors、Score、Run Info、Block Visuals、Chat Subtitles、Terminals、Leap GUI。其余四个一级菜单为 Combat、QOL、Other Features 和 Debug。左右列表可以分别滚动。

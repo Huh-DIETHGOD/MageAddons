@@ -4,6 +4,7 @@ import mageaddons.client.ClientControls
 import mageaddons.client.drawDungeonHud
 import mageaddons.config.Settings
 import mageaddons.features.dungeon.Dungeon
+import mageaddons.features.dungeon.DungeonRecords
 import mageaddons.features.dungeon.map.DungeonScan
 import mageaddons.features.dungeon.subtitles.ChatSource
 import mageaddons.features.dungeon.subtitles.ChatSubtitles
@@ -73,6 +74,7 @@ class MageAddons : ClientModInitializer {
         DungeonBlockVisuals.reset()
         ChatSubtitles.observe(null)
         Location.reset()
+        DungeonRecords.reset()
         Dungeon.reset()
         Autofisher.disconnect()
     }

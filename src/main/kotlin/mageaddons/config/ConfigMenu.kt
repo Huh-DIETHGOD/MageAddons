@@ -27,6 +27,7 @@ object ConfigMenu {
             choice("Wither door highlight", Settings::witherDoorESP, "Off", "Nearest", "All")
         }
         group(Section.MESSAGE) {
+            toggle("Personal bests", Settings::personalBests, "Show and save Catacombs times for this account.")
             toggle("Mimic message", Settings::mimicMessageEnabled, "Show a local notification on kill.")
             message("Mimic text", Settings::mimicMessage)
             choice("Score messages", Settings::scoreMessage, "Off", "300", "270 and 300")

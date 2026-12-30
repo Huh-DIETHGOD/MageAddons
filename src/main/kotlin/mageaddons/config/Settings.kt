@@ -24,6 +24,7 @@ class Settings {
     // Dungeon Message
     var mimicMessageEnabled = false
     var mimicMessage = "Mimic Killed!"
+    var personalBests = true
     var scoreMessage = 0
     var scoreTitle = 0
     var message270 = "270 Score"

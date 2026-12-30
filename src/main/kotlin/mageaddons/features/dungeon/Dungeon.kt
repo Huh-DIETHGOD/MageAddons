@@ -41,6 +41,8 @@ object Dungeon {
         val tab = TabList.entries()
         evidence = Location.inspect(mc.currentServer?.ip, sidebar, tab, mc.connection?.serverBrand())
         val detected = evidence.floor
+        val lines = sidebar.lines + tab
+        DungeonRecords.observe(detected, lines)
         // Only the map and statistics tolerate a briefly missing floor. Inventory tools and terrain
         // follow live evidence even while the HUD is showing its F7 demo or the previous floor.
         liveFloor = detected
@@ -73,7 +75,6 @@ object Dungeon {
         if (updates++ % 4 == 0 && Location.dungeonFloor >= 6 && !MimicDetector.killed && !Location.inBoss)
             MimicDetector.scan()
         MapUpdate.updatePlayers(tab)
-        val lines = sidebar.lines + tab
         RunInformation.update(lines)
         BlessingDisplay.update(lines, TabList.footer())
         ScoreCalculation.update()
@@ -87,8 +88,9 @@ object Dungeon {
     }
 
     fun onMessage(raw: String) {
-        if (!Location.inDungeons) return
         val text = raw.clean()
+        DungeonRecords.onMessage(text)
+        if (!Location.inDungeons) return
         if (text.startsWith("Party >")) { onPartyMessage(text); return }
         Location.onChat(text)
         if (Config.bloodCampHelper) BloodCamp.onChatMessage(text)
@@ -98,7 +100,7 @@ object Dungeon {
         if (text.contains("Here, I found this map") || text.contains("Dungeon starts in 1 second")) {
             startTime = System.currentTimeMillis()
         }
-        if (text.contains("/showextrastats") || text.startsWith("EXTRA STATS")) {
+        if (text.contains("/showextrastats") || DungeonRun.isExtraStats(text)) {
             if (!ended && Config.teamInfo) PlayerTracker.onDungeonEnd()
             ended = true
         }

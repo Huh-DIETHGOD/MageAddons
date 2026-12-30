@@ -18,6 +18,8 @@ object RunInformation {
     var missingPuzzles = 0
 
     fun update(lines: List<String>) {
+        // A score is authoritative only for the current sidebar/tab snapshot.
+        score = null
         var count = 0
         var completed = 0
         for (line in lines) {

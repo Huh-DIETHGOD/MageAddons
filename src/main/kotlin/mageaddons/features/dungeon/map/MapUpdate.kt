@@ -39,6 +39,9 @@ object MapUpdate {
         previous = null
     }
 
+    // Newly identified tiles need their checkmarks even when the map packet is unchanged.
+    internal fun invalidatePixels() { previous = null }
+
     fun updateRooms() {
         val level = mc.level ?: return
         val inventory = mc.player?.inventory ?: return
